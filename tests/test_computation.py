@@ -702,6 +702,68 @@ def test_execution_manager_shutdown_under_queue_saturation():
     assert terminated is True
     assert not em._dispatcher_thread.is_alive()
 
+def test_execution_manager_shutdown_wait_false_then_wait_true():
+    import threading
+    from app.computation.execution_manager import ExecutionManager
+    em = ExecutionManager(max_workers=2)
+
+    # Non-blocking shutdown initiates termination
+    em.shutdown(wait=False)
+
+    # Subsequent blocking shutdown must wait and confirm dispatcher termination
+    terminated = em.shutdown(wait=True, timeout=5.0)
+    assert terminated is True
+    assert not em._dispatcher_thread.is_alive()
+
+def test_execution_manager_concurrent_emission_and_shutdown():
+    import threading
+    from app.computation.execution_manager import ExecutionManager
+    em = ExecutionManager(max_workers=4)
+
+    barrier = threading.Barrier(5)  # 4 emitter threads + 1 controller thread
+
+    def emitter():
+        barrier.wait()
+        for i in range(100):
+            em.emit_event("CONCURRENT_EVENT", {"i": i})
+
+    threads = [threading.Thread(target=emitter) for _ in range(4)]
+    for t in threads:
+        t.start()
+
+    barrier.wait()
+    # Trigger shutdown while threads are concurrently emitting
+    terminated = em.shutdown(wait=True, timeout=5.0)
+
+    for t in threads:
+        t.join(timeout=2.0)
+
+    assert terminated is True
+    assert not em._dispatcher_thread.is_alive()
+    # Verified queue drained without orphaned unfinished tasks
+    assert em._event_queue.unfinished_tasks == 0
+
+def test_execution_manager_self_referential_numpy_array():
+    import numpy as np
+    from app.computation.execution_manager import ExecutionManager
+    em = ExecutionManager(max_workers=2)
+
+    # Construct self-referential numpy object array
+    arr = np.empty(1, dtype=object)
+    arr[0] = arr
+
+    # Cache key generation must detect cycle, return None, and avoid RecursionError
+    key = em._generate_cache_key("test", {"arr": arr})
+    assert key is None
+
+    # Computation executes cleanly with caching safely bypassed
+    res = em.run_computation("test", lambda x: "success", arr, use_cache=True)
+    assert res == "success"
+    assert len(em.cache) == 0
+
+    em.shutdown(wait=True)
+
+
 
 
 

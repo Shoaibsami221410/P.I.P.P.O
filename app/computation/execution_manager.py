@@ -28,7 +28,7 @@ def _normalize_for_cache(val: Any, visited: Optional[Set[int]] = None) -> Any:
         visited = set()
 
     # Circular reference guard
-    if isinstance(val, (dict, list, tuple, set, frozenset)):
+    if isinstance(val, (dict, list, tuple, set, frozenset, np.ndarray)):
         obj_id = id(val)
         if obj_id in visited:
             raise TypeError("Circular reference detected in parameters.")
@@ -104,7 +104,7 @@ def _normalize_for_cache(val: Any, visited: Optional[Set[int]] = None) -> Any:
         raise TypeError(f"Type '{type(val).__name__}' cannot be canonically serialized for caching.")
 
     finally:
-        if isinstance(val, (dict, list, tuple, set, frozenset)):
+        if isinstance(val, (dict, list, tuple, set, frozenset, np.ndarray)):
             visited.discard(obj_id)
 
 
@@ -146,6 +146,8 @@ class ExecutionManager:
 
         # Event queue & background dispatcher thread
         self._event_queue: queue.Queue = queue.Queue(maxsize=1024)
+        self._event_lock = threading.Lock()
+        self._accepting_events = True
         self._dispatcher_running = True
         self._dispatcher_terminated = False
         self._dispatcher_thread = threading.Thread(
@@ -175,11 +177,9 @@ class ExecutionManager:
     def emit_event(self, event_type: str, details: Optional[Dict[str, Any]] = None):
         """
         Dispatches a computation lifecycle event asynchronously via the bounded event queue.
-        Stops accepting events after shutdown. Never blocks the caller.
+        Stops accepting events after shutdown begins. Never blocks the caller.
+        Uses dedicated self._event_lock (separate from self._pool_lock).
         """
-        if self._is_shutdown or not self._dispatcher_running:
-            return
-
         payload = {
             "type": "computation",
             "event": event_type,
@@ -187,19 +187,23 @@ class ExecutionManager:
             "details": details or {}
         }
 
-        try:
-            self._event_queue.put_nowait(payload)
-        except queue.Full:
-            # Drop oldest event to protect memory and prevent blocking
-            try:
-                self._event_queue.get_nowait()
-                self._event_queue.task_done()
-            except queue.Empty:
-                pass
+        with self._event_lock:
+            if not self._accepting_events or not self._dispatcher_running:
+                return
+
             try:
                 self._event_queue.put_nowait(payload)
             except queue.Full:
-                pass
+                # Drop oldest event to protect memory and prevent blocking
+                try:
+                    self._event_queue.get_nowait()
+                    self._event_queue.task_done()
+                except queue.Empty:
+                    pass
+                try:
+                    self._event_queue.put_nowait(payload)
+                except queue.Full:
+                    pass
 
     def _event_dispatcher_loop(self):
         """
@@ -237,7 +241,7 @@ class ExecutionManager:
             serialized = json.dumps(normalized, sort_keys=True)
             raw = f"{engine_name}:{serialized}"
             return hashlib.sha256(raw.encode('utf-8')).hexdigest()
-        except (TypeError, ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError, RecursionError):
             return None
 
     def clear_cache(self):
@@ -352,25 +356,31 @@ class ExecutionManager:
         Idempotent shutdown for ExecutionManager.
         Flushes and stops event dispatcher, shuts down thread pool executor, and returns
         True only if the dispatcher thread has verified termination.
+        Subsequent calls with wait=True wait for executor and dispatcher completion.
         """
         with self._pool_lock:
-            if self._is_shutdown:
-                return self._dispatcher_terminated
+            already_shutdown = self._is_shutdown
             self._is_shutdown = True
 
-        # Enqueue shutdown sentinel to event queue; drop item if full to prevent blocking
-        while True:
-            try:
-                self._event_queue.put_nowait(_SHUTDOWN_SENTINEL)
-                break
-            except queue.Full:
-                try:
-                    self._event_queue.get_nowait()
-                    self._event_queue.task_done()
-                except queue.Empty:
-                    pass
+        with self._event_lock:
+            if self._accepting_events:
+                self._accepting_events = False
+                # Enqueue shutdown sentinel to event queue; drop item if full to prevent blocking
+                while True:
+                    try:
+                        self._event_queue.put_nowait(_SHUTDOWN_SENTINEL)
+                        break
+                    except queue.Full:
+                        try:
+                            self._event_queue.get_nowait()
+                            self._event_queue.task_done()
+                        except queue.Empty:
+                            pass
 
-        self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        if not already_shutdown:
+            self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        elif wait:
+            self.executor.shutdown(wait=True, cancel_futures=cancel_futures)
 
         if wait and self._dispatcher_thread.is_alive():
             self._dispatcher_thread.join(timeout=timeout)
