@@ -590,32 +590,60 @@ class ComputationalPlanner:
 
         elif domain == "forecasting":
             if operation == "trend_regression":
+                # Validate periods strictly as a positive integer
+                periods_val = 5
+                if "periods" in kwargs:
+                    raw_periods = kwargs["periods"]
+                    if type(raw_periods) is not int:
+                        raise ParameterValidationError(
+                            f"Invalid parameter 'periods' for operation 'forecasting:trend_regression': "
+                            f"periods must be a positive integer, got {type(raw_periods).__name__} ({raw_periods!r})."
+                        )
+                    if raw_periods <= 0:
+                        raise ParameterValidationError(
+                            f"Invalid parameter 'periods' for operation 'forecasting:trend_regression': "
+                            f"periods must be a positive integer, got {raw_periods}."
+                        )
+                    periods_val = raw_periods
+
+                # Validate model_order / order strictly as an integer in [1, 3]
+                order_val = 1
+                for param_name in ("model_order", "order"):
+                    if param_name in kwargs:
+                        raw_order = kwargs[param_name]
+                        if type(raw_order) is not int:
+                            raise ParameterValidationError(
+                                f"Invalid parameter '{param_name}' for operation 'forecasting:trend_regression': "
+                                f"{param_name} must be an integer, got {type(raw_order).__name__} ({raw_order!r})."
+                            )
+                        if raw_order < 1 or raw_order > 3:
+                            raise ParameterValidationError(
+                                f"Invalid parameter '{param_name}' for operation 'forecasting:trend_regression': "
+                                f"{param_name} must be in supported range [1, 3], got {raw_order}."
+                            )
+                        order_val = raw_order
+
+                # Mathematically correct minimum points: degree d needs at least d + 1 points; engine requires min 3
+                min_required_points = max(3, order_val + 1)
+
                 data_points = kwargs.get("data_points")
                 if data_points is None:
                     raise ParameterValidationError(
                         "Missing required parameter 'data_points' for operation 'forecasting:trend_regression'."
                     )
                 clean_pts = _validate_numerical_sequence(
-                    data_points, "data_points", "forecasting:trend_regression", min_length=3
+                    data_points, "data_points", "forecasting:trend_regression", min_length=1
                 )
-                params["data_points"] = clean_pts
-                periods = kwargs.get("periods", 5)
-                if not isinstance(periods, (int, float)) or int(periods) < 1:
-                    raise ParameterValidationError(
-                        f"Invalid parameter 'periods' for operation 'forecasting:trend_regression': periods must be a positive integer, got {periods!r}."
-                    )
-                params["periods"] = int(periods)
-                model_order = kwargs.get("order", kwargs.get("model_order", 1))
-                if not isinstance(model_order, (int, float)) or int(model_order) < 1 or int(model_order) > 3:
-                    raise ParameterValidationError(
-                        f"Invalid parameter 'model_order' for operation 'forecasting:trend_regression': model order must be between 1 and 3, got {model_order!r}."
-                    )
-                if len(clean_pts) <= int(model_order) + 1:
+                if len(clean_pts) < min_required_points:
                     raise ParameterValidationError(
                         f"Invalid parameter 'data_points' for operation 'forecasting:trend_regression': "
-                        f"requires more points ({len(clean_pts)}) than polynomial degree + 1 ({int(model_order) + 1})."
+                        f"model order {order_val} requires at least {min_required_points} data points, got {len(clean_pts)}."
                     )
-                params["model_order"] = int(model_order)
+
+                params["data_points"] = clean_pts
+                params["periods"] = periods_val
+                params["model_order"] = order_val
+                params["order"] = order_val
 
         elif domain == "mathematics":
             raw_expr = kwargs.get("expression") or kwargs.get("equation") or task_description

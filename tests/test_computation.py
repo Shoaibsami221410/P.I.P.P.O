@@ -1094,7 +1094,7 @@ def test_planner_validation_trend_regression_missing_and_invalid():
     # 2. Fewer than 3 data points
     res2 = aci_orchestrator.execute("forecast future trends", data_points=[10.0, 20.0])
     assert res2.success is False
-    assert "requires at least 3 valid numeric values, got 2" in res2.error_message
+    assert "model order 1 requires at least 3 data points, got 2" in res2.error_message
 
     # 3. Non-numeric data points
     res3 = aci_orchestrator.execute("forecast future trends", data_points=[10.0, "invalid", 30.0])
@@ -1128,3 +1128,91 @@ def test_planner_direct_plan_raises_parameter_validation_error():
     with pytest.raises(ParameterValidationError) as exc:
         computational_planner.plan("forecast future trends")
     assert "Missing required parameter 'data_points'" in str(exc.value)
+
+
+def test_forecasting_parameter_validation_strict_integers():
+    data = [10.0, 20.0, 30.0, 40.0]
+
+    # Fractional periods & model_order
+    res_p_float = aci_orchestrator.execute("forecast", data_points=data, periods=1.5)
+    assert res_p_float.success is False
+    assert "periods must be a positive integer" in res_p_float.error_message
+
+    res_o_float = aci_orchestrator.execute("forecast", data_points=data, model_order=1.5)
+    assert res_o_float.success is False
+    assert "model_order must be an integer" in res_o_float.error_message
+
+    res_ord_float = aci_orchestrator.execute("forecast", data_points=data, order=2.5)
+    assert res_ord_float.success is False
+    assert "order must be an integer" in res_ord_float.error_message
+
+    # Boolean values (reject booleans masquerading as integers)
+    res_p_bool = aci_orchestrator.execute("forecast", data_points=data, periods=True)
+    assert res_p_bool.success is False
+    assert "periods must be a positive integer" in res_p_bool.error_message
+
+    res_o_bool = aci_orchestrator.execute("forecast", data_points=data, model_order=True)
+    assert res_o_bool.success is False
+    assert "model_order must be an integer" in res_o_bool.error_message
+
+    # String values
+    res_p_str = aci_orchestrator.execute("forecast", data_points=data, periods="5")
+    assert res_p_str.success is False
+    assert "periods must be a positive integer" in res_p_str.error_message
+
+    res_o_str = aci_orchestrator.execute("forecast", data_points=data, order="2")
+    assert res_o_str.success is False
+    assert "order must be an integer" in res_o_str.error_message
+
+    # Zero and negative values
+    res_p_zero = aci_orchestrator.execute("forecast", data_points=data, periods=0)
+    assert res_p_zero.success is False
+    assert "periods must be a positive integer" in res_p_zero.error_message
+
+    res_p_neg = aci_orchestrator.execute("forecast", data_points=data, periods=-3)
+    assert res_p_neg.success is False
+    assert "periods must be a positive integer" in res_p_neg.error_message
+
+    res_o_zero = aci_orchestrator.execute("forecast", data_points=data, model_order=0)
+    assert res_o_zero.success is False
+    assert "supported range [1, 3]" in res_o_zero.error_message
+
+    res_o_neg = aci_orchestrator.execute("forecast", data_points=data, order=-1)
+    assert res_o_neg.success is False
+    assert "supported range [1, 3]" in res_o_neg.error_message
+
+    res_o_high = aci_orchestrator.execute("forecast", data_points=data, model_order=4)
+    assert res_o_high.success is False
+    assert "supported range [1, 3]" in res_o_high.error_message
+
+
+def test_forecasting_minimum_data_points_per_model_order():
+    # Order 1: min 3 points (one fewer = 2)
+    res_o1_fewer = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0], model_order=1)
+    assert res_o1_fewer.success is False
+    assert "model order 1 requires at least 3 data points, got 2" in res_o1_fewer.error_message
+
+    res_o1_min = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0, 30.0], model_order=1)
+    assert res_o1_min.success is True
+    assert res_o1_min.results["polynomial_order"] == 1
+    assert res_o1_min.results["historical_points"] == 3
+
+    # Order 2: min 3 points (one fewer = 2)
+    res_o2_fewer = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0], model_order=2)
+    assert res_o2_fewer.success is False
+    assert "model order 2 requires at least 3 data points, got 2" in res_o2_fewer.error_message
+
+    res_o2_min = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0, 35.0], model_order=2)
+    assert res_o2_min.success is True
+    assert res_o2_min.results["polynomial_order"] == 2
+    assert res_o2_min.results["historical_points"] == 3
+
+    # Order 3: min 4 points (one fewer = 3)
+    res_o3_fewer = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0, 30.0], model_order=3)
+    assert res_o3_fewer.success is False
+    assert "model order 3 requires at least 4 data points, got 3" in res_o3_fewer.error_message
+
+    res_o3_min = aci_orchestrator.execute("forecast", data_points=[10.0, 20.0, 30.0, 45.0], model_order=3)
+    assert res_o3_min.success is True
+    assert res_o3_min.results["polynomial_order"] == 3
+    assert res_o3_min.results["historical_points"] == 4
