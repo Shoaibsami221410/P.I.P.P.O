@@ -278,8 +278,16 @@ class ComputationResult:
             "confidence": self.confidence,
             "validation_status": self.validation_status,
             "metadata": self.metadata,
+            "error_message": self.error_message,
             "summary": self.summary
         }
+
+    def to_json(self, indent: Optional[int] = None) -> str:
+        """
+        Serializes the result dictionary to a strict JSON string.
+        """
+        import json
+        return json.dumps(self.to_dict(), indent=indent)
 
     def __str__(self) -> str:
         return self.summary

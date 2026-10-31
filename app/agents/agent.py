@@ -1,5 +1,5 @@
 from app.core.logging import logger
-from typing import Iterator
+from typing import Any, Dict, Iterator, Optional
 from datetime import datetime
 from app.memory.memory_manager import MemoryManager
 from app.conversation.personality import Personality
@@ -7,6 +7,105 @@ from app.conversation.chat import get_llm_provider
 from app.vision.recognizer import EmotionRecognizer
 from app.actions.weather import get_weather
 from app.actions.system import lock_workstation
+
+def execute_computation(
+    task_description: str = "",
+    domain: Optional[str] = None,
+    operation: Optional[str] = None,
+    parameters: Optional[Dict[str, Any]] = None,
+    **kwargs
+) -> str:
+    """
+    ACI Computational Tool for NovaAgent.
+    
+    Executes advanced computational tasks across mathematical, probabilistic,
+    physical, optimization, network, and forecasting domains.
+    
+    Routing & Precedence Rules:
+      1. Explicit domain and operation:
+         Top-level `domain` / `operation` arguments take precedence. If omitted,
+         falls back to `parameters.get("domain")` / `parameters.get("operation")`
+         or `kwargs.get("explicit_domain")` / `kwargs.get("explicit_operation")`.
+      2. Parameters:
+         Parameters are merged from `parameters` dictionary and `**kwargs`.
+         Direct keyword arguments in `kwargs` take deterministic precedence over
+         duplicate keys in `parameters`.
+      3. Return Format:
+         Returns a standardized JSON text payload containing all structured
+         computation fields (success, computation_type, method, inputs, results,
+         uncertainty, warnings, assumptions, validation_status, execution_time_ms,
+         error_message, summary).
+    """
+    try:
+        from app.computation.orchestrator import aci_orchestrator
+
+        # 1. Merge parameters with kwargs taking deterministic precedence
+        combined_params: Dict[str, Any] = dict(parameters or {})
+        combined_params.update(kwargs)
+
+        # 2. Resolve domain, operation, and task description overrides
+        resolved_domain = (
+            domain
+            or combined_params.pop("explicit_domain", None)
+            or combined_params.pop("domain", None)
+        )
+        resolved_operation = (
+            operation
+            or combined_params.pop("explicit_operation", None)
+            or combined_params.pop("operation", None)
+        )
+        resolved_task = (
+            task_description
+            or combined_params.pop("task_description", None)
+            or ""
+        )
+
+        # 3. Execute via ACI Orchestrator
+        res = aci_orchestrator.execute(
+            task_description=resolved_task,
+            explicit_domain=resolved_domain,
+            explicit_operation=resolved_operation,
+            **combined_params
+        )
+
+        if hasattr(res, "to_json"):
+            return res.to_json()
+        import json
+        if hasattr(res, "to_dict"):
+            return json.dumps(res.to_dict())
+        return json.dumps(res)
+
+    except Exception as e:
+        import json
+        logger.error(f"[Agent execute_computation error]: {e}")
+        fallback_error = {
+            "computation_id": None,
+            "success": False,
+            "timestamp": None,
+            "computation_type": domain or "error",
+            "method": "Agent Computation Tool",
+            "modules_used": [],
+            "inputs": {
+                "task_description": task_description,
+                "domain": domain,
+                "operation": operation,
+                "parameters": parameters,
+                "kwargs": kwargs
+            },
+            "iterations": 0,
+            "results": {},
+            "uncertainty": {},
+            "assumptions": [],
+            "warnings": [],
+            "execution_time_ms": 0.0,
+            "units": None,
+            "confidence": 0.0,
+            "validation_status": "failed",
+            "metadata": {},
+            "error_message": str(e),
+            "summary": f"Computation failed: {e}"
+        }
+        return json.dumps(fallback_error)
 
 class NovaAgent:
     def __init__(self):
@@ -203,13 +302,7 @@ class NovaAgent:
         from app.actions.web_search import search_web
         from app.actions.predictor import run_predictive_simulation
         from app.actions.market_analyzer import analyze_market_investment
-        from app.computation.orchestrator import aci_orchestrator
-
-        def _execute_computation(task_description: str, domain: str = None, operation: str = None, parameters: dict = None, **kwargs):
-            combined_params = dict(parameters or {})
-            combined_params.update(kwargs)
-            res = aci_orchestrator.execute(task_description=task_description, explicit_operation=operation, **combined_params)
-            return res.summary
+        _execute_computation = execute_computation
 
         self.tool_funcs = {
             "get_weather": get_weather,
@@ -221,7 +314,7 @@ class NovaAgent:
             "search_web": search_web,
             "run_predictive_simulation": run_predictive_simulation,
             "analyze_market_investment": analyze_market_investment,
-            "execute_computation": _execute_computation
+            "execute_computation": execute_computation
         }
         
         try:
