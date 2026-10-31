@@ -5,7 +5,98 @@ validates parameter completeness, and generates an execution plan.
 """
 
 import re
-from typing import Any, Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple, Union
+import numpy as np
+
+class ParameterValidationError(ValueError):
+    """Raised when required operation parameters are missing or invalid."""
+    pass
+
+
+def _validate_numerical_sequence(
+    val: Any,
+    name: str,
+    op_name: str,
+    min_length: int = 1
+) -> List[float]:
+    if val is None:
+        raise ParameterValidationError(f"Missing required parameter '{name}' for operation '{op_name}'.")
+    if not isinstance(val, (list, tuple, np.ndarray)):
+        raise ParameterValidationError(
+            f"Invalid parameter '{name}' for operation '{op_name}': must be a numerical sequence."
+        )
+    if len(val) < min_length:
+        raise ParameterValidationError(
+            f"Invalid parameter '{name}' for operation '{op_name}': requires at least {min_length} valid numeric values, got {len(val)}."
+        )
+    cleaned: List[float] = []
+    for i, x in enumerate(val):
+        if isinstance(x, bool) or not isinstance(x, (int, float, np.number)):
+            raise ParameterValidationError(
+                f"Invalid parameter '{name}' for operation '{op_name}': element at index {i} is not a valid number ({x!r})."
+            )
+        x_float = float(x)
+        if math.isnan(x_float) or math.isinf(x_float):
+            raise ParameterValidationError(
+                f"Invalid parameter '{name}' for operation '{op_name}': element at index {i} is NaN or Infinity."
+            )
+        cleaned.append(x_float)
+    return cleaned
+
+
+def _validate_2d_numerical_matrix(
+    val: Any,
+    name: str,
+    op_name: str,
+    must_be_square: bool = False
+) -> List[List[float]]:
+    if val is None:
+        raise ParameterValidationError(f"Missing required parameter '{name}' for operation '{op_name}'.")
+    if not isinstance(val, (list, tuple, np.ndarray)):
+        raise ParameterValidationError(
+            f"Invalid parameter '{name}' for operation '{op_name}': must be a 2D numerical matrix."
+        )
+    if len(val) == 0:
+        raise ParameterValidationError(
+            f"Invalid parameter '{name}' for operation '{op_name}': matrix cannot be empty."
+        )
+    rows: List[List[float]] = []
+    col_count: Optional[int] = None
+    for r_idx, row in enumerate(val):
+        if not isinstance(row, (list, tuple, np.ndarray)):
+            raise ParameterValidationError(
+                f"Invalid parameter '{name}' for operation '{op_name}': row {r_idx} must be a numerical sequence."
+            )
+        row_clean: List[float] = []
+        for c_idx, x in enumerate(row):
+            if isinstance(x, bool) or not isinstance(x, (int, float, np.number)):
+                raise ParameterValidationError(
+                    f"Invalid parameter '{name}' for operation '{op_name}': element at ({r_idx}, {c_idx}) is not a valid number ({x!r})."
+                )
+            x_float = float(x)
+            if math.isnan(x_float) or math.isinf(x_float):
+                raise ParameterValidationError(
+                    f"Invalid parameter '{name}' for operation '{op_name}': element at ({r_idx}, {c_idx}) is NaN or Infinity."
+                )
+            row_clean.append(x_float)
+        if col_count is None:
+            col_count = len(row_clean)
+            if col_count == 0:
+                raise ParameterValidationError(
+                    f"Invalid parameter '{name}' for operation '{op_name}': rows cannot be empty."
+                )
+        elif len(row_clean) != col_count:
+            raise ParameterValidationError(
+                f"Invalid parameter '{name}' for operation '{op_name}': row {r_idx} length ({len(row_clean)}) does not match row 0 length ({col_count})."
+            )
+        rows.append(row_clean)
+
+    if must_be_square and (col_count is None or len(rows) != col_count):
+        raise ParameterValidationError(
+            f"Invalid parameter '{name}' for operation '{op_name}': {name} must be a square 2D matrix (got {len(rows)}x{col_count})."
+        )
+    return rows
 
 VALID_DOMAIN_OPERATIONS: Dict[str, set] = {
     "mathematics": {
@@ -316,9 +407,17 @@ class ComputationalPlanner:
                 params.setdefault("false_positive_rate", 0.1)
                 params.setdefault("hypothesis_name", "H")
             elif operation == "hypothesis_test":
-                params.setdefault("sample_data", kwargs.get("sample_data", []))
-                params.setdefault("hypothesized_mean", 0.0)
-                params.setdefault("alternative", "two-sided")
+                sample_data = kwargs.get("sample_data")
+                if sample_data is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'sample_data' for operation 'probability:hypothesis_test'."
+                    )
+                clean_data = _validate_numerical_sequence(
+                    sample_data, "sample_data", "probability:hypothesis_test", min_length=3
+                )
+                params["sample_data"] = clean_data
+                params.setdefault("hypothesized_mean", kwargs.get("hypothesized_mean", 0.0))
+                params.setdefault("alternative", kwargs.get("alternative", "two-sided"))
 
         elif domain == "physics_simulation":
             if operation == "projectile_motion":
@@ -339,16 +438,147 @@ class ComputationalPlanner:
         elif domain == "network_analysis":
             params.setdefault("nodes", kwargs.get("nodes", []))
             params.setdefault("edges", kwargs.get("edges", []))
-            params.setdefault("directed", False)
+            params.setdefault("directed", kwargs.get("directed", False))
             if operation == "shortest_path":
-                params.setdefault("source", kwargs.get("source"))
-                params.setdefault("target", kwargs.get("target"))
+                source = kwargs.get("source")
+                if source is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'source' for operation 'network_analysis:shortest_path'."
+                    )
+                target = kwargs.get("target")
+                if target is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'target' for operation 'network_analysis:shortest_path'."
+                    )
+
+                edges = kwargs.get("edges")
+                if edges is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'edges' for operation 'network_analysis:shortest_path': a usable graph requires a non-empty collection of edges."
+                    )
+                if not isinstance(edges, (list, tuple)) or len(edges) == 0:
+                    raise ParameterValidationError(
+                        "Invalid parameter 'edges' for operation 'network_analysis:shortest_path': a usable graph requires a non-empty collection of edges."
+                    )
+
+                nodes = kwargs.get("nodes")
+                graph_nodes = set(nodes) if (nodes and isinstance(nodes, (list, tuple, set))) else set()
+                for e_idx, edge in enumerate(edges):
+                    if not isinstance(edge, (list, tuple)) or len(edge) < 2:
+                        raise ParameterValidationError(
+                            f"Invalid parameter 'edges' for operation 'network_analysis:shortest_path': edge at index {e_idx} must have at least 2 endpoints (u, v)."
+                        )
+                    graph_nodes.add(edge[0])
+                    graph_nodes.add(edge[1])
+
+                if source not in graph_nodes:
+                    raise ParameterValidationError(
+                        f"Invalid parameter for operation 'network_analysis:shortest_path': source node '{source}' does not exist in the provided graph."
+                    )
+                if target not in graph_nodes:
+                    raise ParameterValidationError(
+                        f"Invalid parameter for operation 'network_analysis:shortest_path': target node '{target}' does not exist in the provided graph."
+                    )
+
+                params["source"] = source
+                params["target"] = target
+                params["edges"] = edges
 
         elif domain == "optimization":
-            params.setdefault("objective", kwargs.get("objective", []))
-            params.setdefault("lhs_ineq", kwargs.get("lhs_ineq", None))
-            params.setdefault("rhs_ineq", kwargs.get("rhs_ineq", None))
-            params.setdefault("minimize", kwargs.get("minimize", True))
+            if operation == "linear_programming":
+                objective = kwargs.get("objective")
+                if objective is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'objective' for operation 'optimization:linear_programming'."
+                    )
+                clean_obj = _validate_numerical_sequence(
+                    objective, "objective", "optimization:linear_programming", min_length=1
+                )
+                params["objective"] = clean_obj
+
+                lhs_ineq = kwargs.get("lhs_ineq")
+                rhs_ineq = kwargs.get("rhs_ineq")
+                lhs_eq = kwargs.get("lhs_eq")
+                rhs_eq = kwargs.get("rhs_eq")
+
+                has_ineq = lhs_ineq is not None or rhs_ineq is not None
+                has_eq = lhs_eq is not None or rhs_eq is not None
+
+                if not has_ineq and not has_eq:
+                    raise ParameterValidationError(
+                        "Missing required constraint inputs for operation 'optimization:linear_programming': "
+                        "must provide inequality constraints ('lhs_ineq' and 'rhs_ineq') or equality constraints ('lhs_eq' and 'rhs_eq')."
+                    )
+
+                if has_ineq:
+                    if lhs_ineq is None or rhs_ineq is None:
+                        missing_c = "rhs_ineq" if rhs_ineq is None else "lhs_ineq"
+                        raise ParameterValidationError(
+                            f"Incomplete inequality constraints for operation 'optimization:linear_programming': missing '{missing_c}'."
+                        )
+                    clean_lhs_ineq = _validate_2d_numerical_matrix(
+                        lhs_ineq, "lhs_ineq", "optimization:linear_programming", must_be_square=False
+                    )
+                    clean_rhs_ineq = _validate_numerical_sequence(
+                        rhs_ineq, "rhs_ineq", "optimization:linear_programming", min_length=1
+                    )
+                    if len(clean_lhs_ineq) != len(clean_rhs_ineq):
+                        raise ParameterValidationError(
+                            f"Dimension mismatch in inequality constraints for operation 'optimization:linear_programming': "
+                            f"'lhs_ineq' rows ({len(clean_lhs_ineq)}) must match 'rhs_ineq' length ({len(clean_rhs_ineq)})."
+                        )
+                    if len(clean_lhs_ineq[0]) != len(clean_obj):
+                        raise ParameterValidationError(
+                            f"Dimension mismatch in inequality constraints for operation 'optimization:linear_programming': "
+                            f"'lhs_ineq' column count ({len(clean_lhs_ineq[0])}) must match 'objective' dimension ({len(clean_obj)})."
+                        )
+                    params["lhs_ineq"] = clean_lhs_ineq
+                    params["rhs_ineq"] = clean_rhs_ineq
+                else:
+                    params["lhs_ineq"] = None
+                    params["rhs_ineq"] = None
+
+                if has_eq:
+                    if lhs_eq is None or rhs_eq is None:
+                        missing_c = "rhs_eq" if rhs_eq is None else "lhs_eq"
+                        raise ParameterValidationError(
+                            f"Incomplete equality constraints for operation 'optimization:linear_programming': missing '{missing_c}'."
+                        )
+                    clean_lhs_eq = _validate_2d_numerical_matrix(
+                        lhs_eq, "lhs_eq", "optimization:linear_programming", must_be_square=False
+                    )
+                    clean_rhs_eq = _validate_numerical_sequence(
+                        rhs_eq, "rhs_eq", "optimization:linear_programming", min_length=1
+                    )
+                    if len(clean_lhs_eq) != len(clean_rhs_eq):
+                        raise ParameterValidationError(
+                            f"Dimension mismatch in equality constraints for operation 'optimization:linear_programming': "
+                            f"'lhs_eq' rows ({len(clean_lhs_eq)}) must match 'rhs_eq' length ({len(clean_rhs_eq)})."
+                        )
+                    if len(clean_lhs_eq[0]) != len(clean_obj):
+                        raise ParameterValidationError(
+                            f"Dimension mismatch in equality constraints for operation 'optimization:linear_programming': "
+                            f"'lhs_eq' column count ({len(clean_lhs_eq[0])}) must match 'objective' dimension ({len(clean_obj)})."
+                        )
+                    params["lhs_eq"] = clean_lhs_eq
+                    params["rhs_eq"] = clean_rhs_eq
+                else:
+                    params["lhs_eq"] = None
+                    params["rhs_eq"] = None
+
+                params.setdefault("minimize", kwargs.get("minimize", True))
+                if "bounds" in kwargs and kwargs["bounds"] is not None:
+                    bounds = kwargs["bounds"]
+                    if not isinstance(bounds, (list, tuple)):
+                        raise ParameterValidationError(
+                            "Invalid parameter 'bounds' for operation 'optimization:linear_programming': must be a list/tuple of bounds."
+                        )
+                    if len(bounds) != len(clean_obj):
+                        raise ParameterValidationError(
+                            f"Dimension mismatch in bounds for operation 'optimization:linear_programming': "
+                            f"bounds count ({len(bounds)}) must match 'objective' dimension ({len(clean_obj)})."
+                        )
+                    params["bounds"] = bounds
 
         elif domain == "monte_carlo":
             params.setdefault("initial_value", 1000.0)
@@ -359,9 +589,33 @@ class ComputationalPlanner:
             params.setdefault("confidence_level", 0.95)
 
         elif domain == "forecasting":
-            params.setdefault("data_points", kwargs.get("data_points", []))
-            params.setdefault("periods", 5)
-            params.setdefault("model_order", kwargs.get("order", kwargs.get("model_order", 1)))
+            if operation == "trend_regression":
+                data_points = kwargs.get("data_points")
+                if data_points is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'data_points' for operation 'forecasting:trend_regression'."
+                    )
+                clean_pts = _validate_numerical_sequence(
+                    data_points, "data_points", "forecasting:trend_regression", min_length=3
+                )
+                params["data_points"] = clean_pts
+                periods = kwargs.get("periods", 5)
+                if not isinstance(periods, (int, float)) or int(periods) < 1:
+                    raise ParameterValidationError(
+                        f"Invalid parameter 'periods' for operation 'forecasting:trend_regression': periods must be a positive integer, got {periods!r}."
+                    )
+                params["periods"] = int(periods)
+                model_order = kwargs.get("order", kwargs.get("model_order", 1))
+                if not isinstance(model_order, (int, float)) or int(model_order) < 1 or int(model_order) > 3:
+                    raise ParameterValidationError(
+                        f"Invalid parameter 'model_order' for operation 'forecasting:trend_regression': model order must be between 1 and 3, got {model_order!r}."
+                    )
+                if len(clean_pts) <= int(model_order) + 1:
+                    raise ParameterValidationError(
+                        f"Invalid parameter 'data_points' for operation 'forecasting:trend_regression': "
+                        f"requires more points ({len(clean_pts)}) than polynomial degree + 1 ({int(model_order) + 1})."
+                    )
+                params["model_order"] = int(model_order)
 
         elif domain == "mathematics":
             raw_expr = kwargs.get("expression") or kwargs.get("equation") or task_description
@@ -393,8 +647,29 @@ class ComputationalPlanner:
                 params.setdefault("equation", clean_expr)
                 params.setdefault("variable", "x")
             elif operation == "solve_linear_system":
-                params.setdefault("matrix_a", kwargs.get("matrix_a"))
-                params.setdefault("vector_b", kwargs.get("vector_b"))
+                matrix_a = kwargs.get("matrix_a")
+                if matrix_a is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'matrix_a' for operation 'mathematics:solve_linear_system'."
+                    )
+                vector_b = kwargs.get("vector_b")
+                if vector_b is None:
+                    raise ParameterValidationError(
+                        "Missing required parameter 'vector_b' for operation 'mathematics:solve_linear_system'."
+                    )
+                clean_a = _validate_2d_numerical_matrix(
+                    matrix_a, "matrix_a", "mathematics:solve_linear_system", must_be_square=True
+                )
+                clean_b = _validate_numerical_sequence(
+                    vector_b, "vector_b", "mathematics:solve_linear_system", min_length=1
+                )
+                if len(clean_b) != len(clean_a):
+                    raise ParameterValidationError(
+                        f"Dimension mismatch for operation 'mathematics:solve_linear_system': "
+                        f"vector_b length ({len(clean_b)}) does not match matrix_a rows ({len(clean_a)})."
+                    )
+                params["matrix_a"] = clean_a
+                params["vector_b"] = clean_b
             else:
                 params.setdefault("expression", clean_expr)
                 params.setdefault("substitutions", {})

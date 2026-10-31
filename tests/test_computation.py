@@ -7,7 +7,7 @@ import time
 import numpy as np
 from app.computation.validator import ComputationValidator, SecurityError
 from app.computation.result_formatter import ComputationResult
-from app.computation.planner import computational_planner
+from app.computation.planner import computational_planner, ParameterValidationError
 from app.computation.orchestrator import aci_orchestrator
 
 from app.computation.mathematics.scientific_math import ScientificMathEngine
@@ -925,3 +925,206 @@ def test_planner_missing_handler_raises_without_silent_fallback():
     res = aci_orchestrator.execute("test", explicit_domain="mathematics", explicit_operation="non_existent_solver")
     assert res.success is False
     assert "Invalid operation 'non_existent_solver' for domain 'mathematics'" in res.error_message
+
+
+# --- 7. PLANNER REQUIRED PARAMETER VALIDATION REGRESSION TESTS ---
+
+def test_planner_validation_shortest_path_missing_and_invalid():
+    # 1. Missing source
+    res1 = aci_orchestrator.execute("find shortest path", target="C", edges=[["A", "B", 1], ["B", "C", 2]])
+    assert res1.success is False
+    assert "Missing required parameter 'source'" in res1.error_message
+
+    # 2. Missing target
+    res2 = aci_orchestrator.execute("find shortest path", source="A", edges=[["A", "B", 1], ["B", "C", 2]])
+    assert res2.success is False
+    assert "Missing required parameter 'target'" in res2.error_message
+
+    # 3. Missing graph (edges)
+    res3 = aci_orchestrator.execute("find shortest path", source="A", target="C")
+    assert res3.success is False
+    assert "usable graph requires a non-empty collection of edges" in res3.error_message
+
+    # 4. Empty graph edges
+    res4 = aci_orchestrator.execute("find shortest path", source="A", target="C", edges=[])
+    assert res4.success is False
+    assert "usable graph requires a non-empty collection of edges" in res4.error_message
+
+    # 5. Source not in graph
+    res5 = aci_orchestrator.execute("find shortest path", source="Z", target="C", edges=[["A", "B", 1], ["B", "C", 2]])
+    assert res5.success is False
+    assert "source node 'Z' does not exist in the provided graph" in res5.error_message
+
+    # 6. Valid shortest path request succeeds
+    res_valid = aci_orchestrator.execute(
+        "find shortest path",
+        source="A",
+        target="C",
+        edges=[["A", "B", 1.0], ["B", "C", 2.0]]
+    )
+    assert res_valid.success is True
+    assert res_valid.results["optimal_path"] == ["A", "B", "C"]
+
+
+def test_planner_validation_solve_linear_system_missing_and_invalid():
+    # 1. Missing matrix_a
+    res1 = aci_orchestrator.execute("solve linear system", vector_b=[1.0, 2.0])
+    assert res1.success is False
+    assert "Missing required parameter 'matrix_a'" in res1.error_message
+
+    # 2. Missing vector_b
+    res2 = aci_orchestrator.execute("solve linear system", matrix_a=[[1.0, 2.0], [3.0, 4.0]])
+    assert res2.success is False
+    assert "Missing required parameter 'vector_b'" in res2.error_message
+
+    # 3. Non-square matrix_a
+    res3 = aci_orchestrator.execute("solve linear system", matrix_a=[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], vector_b=[1.0, 2.0])
+    assert res3.success is False
+    assert "must be a square 2D matrix" in res3.error_message
+
+    # 4. Dimension mismatch
+    res4 = aci_orchestrator.execute("solve linear system", matrix_a=[[1.0, 2.0], [3.0, 4.0]], vector_b=[1.0, 2.0, 3.0])
+    assert res4.success is False
+    assert "Dimension mismatch" in res4.error_message
+
+    # 5. Non-numeric matrix_a
+    res5 = aci_orchestrator.execute("solve linear system", matrix_a=[[1.0, "abc"], [3.0, 4.0]], vector_b=[1.0, 2.0])
+    assert res5.success is False
+    assert "not a valid number" in res5.error_message
+
+    # 6. Valid solve linear system succeeds
+    res_valid = aci_orchestrator.execute("solve linear system", matrix_a=[[2.0, 1.0], [1.0, 3.0]], vector_b=[8.0, 14.0])
+    assert res_valid.success is True
+    assert res_valid.results["solution"] == [2.0, 4.0]
+
+
+def test_planner_validation_hypothesis_test_missing_and_invalid():
+    # 1. Missing sample_data
+    res1 = aci_orchestrator.execute("run hypothesis test")
+    assert res1.success is False
+    assert "Missing required parameter 'sample_data'" in res1.error_message
+
+    # 2. Empty sample_data
+    res2 = aci_orchestrator.execute("run hypothesis test", sample_data=[])
+    assert res2.success is False
+    assert "requires at least 3 valid numeric values, got 0" in res2.error_message
+
+    # 3. Fewer than 3 values
+    res3 = aci_orchestrator.execute("run hypothesis test", sample_data=[10.0, 20.0])
+    assert res3.success is False
+    assert "requires at least 3 valid numeric values, got 2" in res3.error_message
+
+    # 4. Non-numeric values in sample_data
+    res4 = aci_orchestrator.execute("run hypothesis test", sample_data=[10.0, "bad", 30.0])
+    assert res4.success is False
+    assert "not a valid number" in res4.error_message
+
+    # 5. Valid hypothesis test succeeds
+    res_valid = aci_orchestrator.execute("run hypothesis test", sample_data=[10.0, 11.0, 12.0, 10.5], hypothesized_mean=10.0)
+    assert res_valid.success is True
+    assert res_valid.results["sample_size"] == 4
+
+
+def test_planner_validation_linear_programming_missing_and_invalid():
+    # 1. Missing objective
+    res1 = aci_orchestrator.execute(
+        "optimize linear programming",
+        lhs_ineq=[[2.0, 1.0]],
+        rhs_ineq=[100.0]
+    )
+    assert res1.success is False
+    assert "Missing required parameter 'objective'" in res1.error_message
+
+    # 2. Missing constraint inputs (neither ineq nor eq)
+    res2 = aci_orchestrator.execute(
+        "optimize linear programming",
+        objective=[-3.0, -2.0]
+    )
+    assert res2.success is False
+    assert "Missing required constraint inputs" in res2.error_message
+
+    # 3. Incomplete inequality constraints (lhs without rhs)
+    res3 = aci_orchestrator.execute(
+        "optimize linear programming",
+        objective=[-3.0, -2.0],
+        lhs_ineq=[[2.0, 1.0]]
+    )
+    assert res3.success is False
+    assert "Incomplete inequality constraints" in res3.error_message
+    assert "missing 'rhs_ineq'" in res3.error_message
+
+    # 4. Incomplete inequality constraints (rhs without lhs)
+    res4 = aci_orchestrator.execute(
+        "optimize linear programming",
+        objective=[-3.0, -2.0],
+        rhs_ineq=[100.0]
+    )
+    assert res4.success is False
+    assert "Incomplete inequality constraints" in res4.error_message
+    assert "missing 'lhs_ineq'" in res4.error_message
+
+    # 5. Dimension mismatch (lhs columns != objective dimension)
+    res5 = aci_orchestrator.execute(
+        "optimize linear programming",
+        objective=[-3.0, -2.0],
+        lhs_ineq=[[2.0, 1.0, 4.0]],
+        rhs_ineq=[100.0]
+    )
+    assert res5.success is False
+    assert "Dimension mismatch" in res5.error_message
+
+    # 6. Valid linear programming succeeds
+    res_valid = aci_orchestrator.execute(
+        "optimize linear programming",
+        objective=[-3.0, -2.0],
+        lhs_ineq=[[2.0, 1.0], [1.0, 1.0]],
+        rhs_ineq=[100.0, 80.0],
+        minimize=True
+    )
+    assert res_valid.success is True
+    assert res_valid.results["optimal_decision_variables"] == [20.0, 60.0]
+
+
+def test_planner_validation_trend_regression_missing_and_invalid():
+    # 1. Missing data_points
+    res1 = aci_orchestrator.execute("forecast future trends")
+    assert res1.success is False
+    assert "Missing required parameter 'data_points'" in res1.error_message
+
+    # 2. Fewer than 3 data points
+    res2 = aci_orchestrator.execute("forecast future trends", data_points=[10.0, 20.0])
+    assert res2.success is False
+    assert "requires at least 3 valid numeric values, got 2" in res2.error_message
+
+    # 3. Non-numeric data points
+    res3 = aci_orchestrator.execute("forecast future trends", data_points=[10.0, "invalid", 30.0])
+    assert res3.success is False
+    assert "not a valid number" in res3.error_message
+
+    # 4. Valid trend regression succeeds
+    res_valid = aci_orchestrator.execute("forecast future trends", data_points=[10.0, 20.0, 30.0, 40.0, 50.0], periods=2)
+    assert res_valid.success is True
+    assert res_valid.results["r_squared_fit"] > 0.99
+
+
+def test_planner_direct_plan_raises_parameter_validation_error():
+    # Direct computational_planner.plan calls raise ParameterValidationError (which is also ValueError)
+    with pytest.raises(ParameterValidationError) as exc:
+        computational_planner.plan("solve linear system")
+    assert "Missing required parameter 'matrix_a'" in str(exc.value)
+
+    with pytest.raises(ParameterValidationError) as exc:
+        computational_planner.plan("run hypothesis test")
+    assert "Missing required parameter 'sample_data'" in str(exc.value)
+
+    with pytest.raises(ParameterValidationError) as exc:
+        computational_planner.plan("find shortest path")
+    assert "Missing required parameter 'source'" in str(exc.value)
+
+    with pytest.raises(ParameterValidationError) as exc:
+        computational_planner.plan("optimize linear programming")
+    assert "Missing required parameter 'objective'" in str(exc.value)
+
+    with pytest.raises(ParameterValidationError) as exc:
+        computational_planner.plan("forecast future trends")
+    assert "Missing required parameter 'data_points'" in str(exc.value)
