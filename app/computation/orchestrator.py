@@ -35,6 +35,7 @@ class ComputationalOrchestrator:
         self,
         task_description: str,
         explicit_operation: Optional[str] = None,
+        explicit_domain: Optional[str] = None,
         **kwargs
     ) -> ComputationResult:
         """
@@ -46,9 +47,31 @@ class ComputationalOrchestrator:
         try:
             # 1. PLAN
             self.execution_manager.emit_event("ANALYZING_INPUT_VARIABLES", {"task": task_description})
-            plan = self.planner.plan(task_description, explicit_operation, **kwargs)
+            plan = self.planner.plan(
+                task_description,
+                explicit_operation=explicit_operation,
+                explicit_domain=explicit_domain,
+                **kwargs
+            )
             domain = plan.domain
             operation = plan.operation
+
+            # Handle non-computational or unsupported requests
+            if domain == "unsupported":
+                duration_ms = (time.time() - start_time) * 1000
+                err_msg = plan.parameters.get("error_message", f"No computational intent recognized for prompt: '{task_description}'.")
+                self.execution_manager.emit_event("COMPUTATION_FAILED", {"error": err_msg})
+                return ComputationResult(
+                    computation_type="unsupported",
+                    method="Intent Classifier",
+                    modules_used=[],
+                    inputs={"task": task_description},
+                    results={},
+                    execution_time_ms=duration_ms,
+                    success=False,
+                    error_message=err_msg,
+                    summary=f"Non-computational or unsupported request: '{task_description}'."
+                )
 
             self.execution_manager.emit_event("SELECTING_MATHEMATICAL_MODEL", {
                 "domain": domain,
@@ -74,7 +97,7 @@ class ComputationalOrchestrator:
             })
 
             handler = getattr(engine, operation, None)
-            if not handler and hasattr(engine, "solve"):
+            if not handler and operation == "solve" and hasattr(engine, "solve"):
                 handler = engine.solve
             if not handler:
                 raise AttributeError(f"Engine '{domain}' has no operation handler for '{operation}'.")

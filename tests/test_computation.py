@@ -815,3 +815,113 @@ def test_execution_manager_repeated_shutdown_with_blocked_computation():
     assert not comp_thread.is_alive()
     assert len(shutdown_result) == 1 and shutdown_result[0] is True
     assert not em._dispatcher_thread.is_alive()
+
+
+# --- 6. COMPUTATIONAL PLANNER & ORCHESTRATOR REPAIR REGRESSION TESTS ---
+
+def test_planner_normal_distribution_routes_correctly():
+    res = aci_orchestrator.execute("calculate normal distribution with mean 10 and std 2")
+    assert res.success is True
+    assert "Distribution" in res.method
+    assert "Bayesian" not in res.method
+    assert res.results["mean"] == 10.0
+    assert res.results["standard_deviation"] == 2.0
+
+def test_planner_hypothesis_test_routes_and_preserves_sample_data():
+    data = [1.0, 2.0, 3.0, 4.0, 5.0]
+    res = aci_orchestrator.execute("run hypothesis test on sample data", sample_data=data, hypothesized_mean=2.0)
+    assert res.success is True
+    assert "Hypothesis Testing" in res.method
+    assert res.results["sample_size"] == 5
+    assert res.results["sample_mean"] == 3.0
+    assert res.results["hypothesized_mean"] == 2.0
+
+def test_planner_harmonic_oscillator_routes_and_preserves_parameters():
+    res = aci_orchestrator.execute(
+        "simulate a damped harmonic oscillator",
+        spring_constant=50.0,
+        damping_coefficient=2.0,
+        initial_displacement=0.5
+    )
+    assert res.success is True
+    assert "Harmonic Dynamics" in res.method
+    assert res.inputs["spring_k"] == 50.0
+    assert res.inputs["damping_c"] == 2.0
+    assert res.inputs["initial_x"] == 0.5
+
+def test_planner_network_centrality_routes_correctly():
+    nodes = ["A", "B", "C"]
+    edges = [["A", "B"], ["B", "C"]]
+    res = aci_orchestrator.execute("analyze network centrality and top hubs", nodes=nodes, edges=edges)
+    assert res.success is True
+    assert "Graph Centrality" in res.method
+    assert res.results["node_count"] == 3
+    assert res.results["edge_count"] == 2
+
+def test_planner_linear_system_preserves_matrix_and_vector():
+    res = aci_orchestrator.execute("solve linear system", matrix_a=[[2, 1], [1, 3]], vector_b=[8, 14])
+    assert res.success is True
+    assert "Linear Algebra System" in res.method
+    assert res.results["solution"] == [2.0, 4.0]
+
+def test_planner_definite_integration_preserves_limits():
+    res = aci_orchestrator.execute("integrate 3*x**2", lower_limit=0.0, upper_limit=2.0)
+    assert res.success is True
+    assert "Integration" in res.method
+    assert abs(res.results["numerical_value"] - 8.0) < 1e-6
+
+def test_planner_explicit_domain_and_operation_override_keywords():
+    res = aci_orchestrator.execute("graph of velocity", explicit_domain="physics_simulation", explicit_operation="projectile_motion")
+    assert res.success is True
+    assert res.computation_type == "physics_simulation"
+    assert "Ballistic Dynamics" in res.method
+
+def test_planner_safe_handling_of_unsupported_and_empty_prompts():
+    res_chat = aci_orchestrator.execute("hello, how are you today?")
+    assert res_chat.success is False
+    assert res_chat.computation_type == "unsupported"
+    assert "No computational intent" in res_chat.error_message
+
+    res_empty = aci_orchestrator.execute("   ")
+    assert res_empty.success is False
+    assert "cannot be empty" in res_empty.error_message
+
+    res_nonstr = aci_orchestrator.execute(12345)
+    assert res_nonstr.success is False
+    assert "must be a string" in res_nonstr.error_message
+
+def test_planner_existing_routes_preserved():
+    res_proj = aci_orchestrator.execute("simulate projectile trajectory with angle 45")
+    assert res_proj.success is True
+    assert "Ballistic Dynamics" in res_proj.method
+
+    res_path = aci_orchestrator.execute(
+        "find shortest path from A to C",
+        nodes=["A", "B", "C"],
+        edges=[["A", "B", 1.0], ["B", "C", 2.0]],
+        source="A",
+        target="C"
+    )
+    assert res_path.success is True
+    assert "Dijkstra" in res_path.method
+    assert res_path.results["optimal_path"] == ["A", "B", "C"]
+
+    res_bayes = aci_orchestrator.execute("calculate bayesian update", prior=0.01, likelihood=0.9, false_positive_rate=0.05)
+    assert res_bayes.success is True
+    assert "Bayesian" in res_bayes.method
+
+def test_planner_differential_equations_route_to_mathematics():
+    res = aci_orchestrator.execute("solve differential equation 2*x + 10 = 20")
+    assert res.success is True
+    assert res.computation_type == "mathematics"
+    assert res.results["solutions"] == ["5"]
+
+def test_planner_invalid_domain_operation_combination_rejected():
+    res = aci_orchestrator.execute("test", explicit_domain="probability", explicit_operation="projectile_motion")
+    assert res.success is False
+    assert "Invalid operation 'projectile_motion' for domain 'probability'" in res.error_message
+
+def test_planner_missing_handler_raises_without_silent_fallback():
+    res = aci_orchestrator.execute("test", explicit_domain="mathematics", explicit_operation="non_existent_solver")
+    assert res.success is False
+    assert "Invalid operation 'non_existent_solver' for domain 'mathematics'" in res.error_message
