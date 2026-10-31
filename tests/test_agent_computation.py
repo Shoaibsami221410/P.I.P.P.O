@@ -93,15 +93,78 @@ def test_agent_computation_duplicate_parameter_precedence():
     assert payload["inputs"]["vector_b"] == actual_vector_b
     assert payload["results"]["solution"] == [2.0, 4.0]
 
-    # Top-level explicit domain and operation override values in parameters dict
-    raw_res_override = execute_computation(
-        task_description="graph of velocity",
+
+def test_agent_computation_routing_precedence_across_all_three_locations():
+    # --- Case 1: Conflicting values in all three locations ---
+    # Location 1 (top-level): physics_simulation / projectile_motion
+    # Location 2 (explicit_* in kwargs): probability / analyze_distribution
+    # Location 3 (parameters dict): network_analysis / shortest_path
+    raw_res_1 = execute_computation(
+        task_description="simulate physics projectile",
         domain="physics_simulation",
         operation="projectile_motion",
-        parameters={"domain": "network_analysis", "operation": "shortest_path"}
+        explicit_domain="probability",
+        explicit_operation="analyze_distribution",
+        parameters={
+            "domain": "network_analysis",
+            "operation": "shortest_path",
+            "explicit_domain": "forecasting",
+            "explicit_operation": "trend_regression",
+            "initial_velocity": 25.0
+        }
     )
-    payload_override = json.loads(raw_res_override)
-    assert payload_override["computation_type"] == "physics_simulation"
+    payload_1 = json.loads(raw_res_1)
+    assert payload_1["success"] is True
+    # Top-level domain and operation MUST win
+    assert payload_1["computation_type"] == "physics_simulation"
+    assert "Ballistic Dynamics" in payload_1["method"]
+    assert payload_1["results"]["launch_velocity_mps"] == 25.0
+
+    # Ensure NO routing-only keys leaked into engine computation parameters
+    for routing_key in ("domain", "explicit_domain", "operation", "explicit_operation", "task_description"):
+        assert routing_key not in payload_1["inputs"], f"Routing key '{routing_key}' leaked into inputs!"
+
+    # --- Case 2: Top-level omitted; explicit_* in kwargs conflicts with parameters dict ---
+    # Location 2 (explicit_* in kwargs): physics_simulation / projectile_motion
+    # Location 3 (parameters dict): network_analysis / shortest_path
+    raw_res_2 = execute_computation(
+        task_description="simulate projectile motion",
+        domain=None,
+        operation=None,
+        explicit_domain="physics_simulation",
+        explicit_operation="projectile_motion",
+        parameters={
+            "domain": "network_analysis",
+            "operation": "shortest_path",
+            "initial_velocity": 30.0
+        }
+    )
+    payload_2 = json.loads(raw_res_2)
+    assert payload_2["success"] is True
+    # explicit_* in kwargs MUST win over parameters dict
+    assert payload_2["computation_type"] == "physics_simulation"
+    assert "Ballistic Dynamics" in payload_2["method"]
+    assert payload_2["results"]["launch_velocity_mps"] == 30.0
+    for routing_key in ("domain", "explicit_domain", "operation", "explicit_operation", "task_description"):
+        assert routing_key not in payload_2["inputs"]
+
+    # --- Case 3: Both top-level and explicit kwargs omitted; parameters dict values used ---
+    raw_res_3 = execute_computation(
+        task_description="simulate projectile motion",
+        domain=None,
+        operation=None,
+        parameters={
+            "domain": "physics_simulation",
+            "operation": "projectile_motion",
+            "initial_velocity": 35.0
+        }
+    )
+    payload_3 = json.loads(raw_res_3)
+    assert payload_3["success"] is True
+    assert payload_3["computation_type"] == "physics_simulation"
+    assert payload_3["results"]["launch_velocity_mps"] == 35.0
+    for routing_key in ("domain", "explicit_domain", "operation", "explicit_operation", "task_description"):
+        assert routing_key not in payload_3["inputs"]
 
 
 def test_agent_computation_successful_result_structure():
@@ -189,20 +252,60 @@ def test_nova_agent_tool_registration_and_execution():
 
 
 def test_agent_computation_uncertainty_and_assumptions_preserved():
-    # Hypothesis test produces confidence intervals and degrees of freedom
-    raw_res = execute_computation(
-        task_description="run hypothesis test",
-        domain="probability",
-        operation="hypothesis_test",
-        sample_data=[10.0, 11.0, 12.0, 10.5],
-        hypothesized_mean=10.0
+    # 1. Monte Carlo stochastic simulation produces explicit uncertainty and model assumptions
+    raw_res_mc = execute_computation(
+        task_description="simulate stock growth",
+        domain="monte_carlo",
+        operation="stochastic_simulation",
+        initial_value=1000.0,
+        expected_rate=0.08,
+        volatility=0.15,
+        periods=3,
+        iterations=500
     )
-    payload = json.loads(raw_res)
+    payload_mc = json.loads(raw_res_mc)
+    assert payload_mc["success"] is True
 
-    assert payload["success"] is True
-    assert "confidence_interval_95" in payload["results"]
-    assert payload["results"]["sample_size"] == 4
-    assert payload["results"]["t_statistic"] is not None
+    # Explicitly verify uncertainty metrics structure
+    assert isinstance(payload_mc["uncertainty"], dict)
+    assert "confidence_interval_95" in payload_mc["uncertainty"]
+    assert "max_drawdown_risk_var95" in payload_mc["uncertainty"]
+    assert "tail_risk_cvar" in payload_mc["uncertainty"]
+    assert len(payload_mc["uncertainty"]["confidence_interval_95"]) == 2
+
+    # Explicitly verify model assumptions list
+    assert isinstance(payload_mc["assumptions"], list)
+    assert len(payload_mc["assumptions"]) > 0
+    assert any("normally distributed" in str(a).lower() for a in payload_mc["assumptions"])
+
+    # 2. Physics simulation produces physical assumptions
+    raw_res_phys = execute_computation(
+        task_description="simulate ballistic projectile",
+        domain="physics_simulation",
+        operation="projectile_motion",
+        initial_velocity=20.0,
+        launch_angle_deg=45.0
+    )
+    payload_phys = json.loads(raw_res_phys)
+    assert payload_phys["success"] is True
+    assert isinstance(payload_phys["assumptions"], list)
+    assert len(payload_phys["assumptions"]) > 0
+    assert any("gravitational acceleration" in str(a).lower() for a in payload_phys["assumptions"])
+
+    # 3. Forecasting produces statistical uncertainty metrics
+    raw_res_fore = execute_computation(
+        task_description="forecast trend regression",
+        domain="forecasting",
+        operation="trend_regression",
+        data_points=[10.0, 20.0, 30.0, 40.0, 50.0],
+        periods=2
+    )
+    payload_fore = json.loads(raw_res_fore)
+    assert payload_fore["success"] is True
+    assert isinstance(payload_fore["uncertainty"], dict)
+    assert "r_squared_confidence" in payload_fore["uncertainty"]
+    assert "standard_error_margin" in payload_fore["uncertainty"]
+    assert payload_fore["uncertainty"]["r_squared_confidence"] > 0.95
 
 
 def test_agent_computation_never_converts_failure_to_success():

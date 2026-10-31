@@ -39,28 +39,41 @@ def execute_computation(
     try:
         from app.computation.orchestrator import aci_orchestrator
 
-        # 1. Merge parameters with kwargs taking deterministic precedence
-        combined_params: Dict[str, Any] = dict(parameters or {})
-        combined_params.update(kwargs)
+        # 1. Pop routing-only keys explicitly from both parameters dict and kwargs
+        #    to prevent short-circuiting and parameter leakage into computational engines.
+        param_dict: Dict[str, Any] = dict(parameters or {})
+        param_domain = param_dict.pop("domain", None)
+        param_explicit_domain = param_dict.pop("explicit_domain", None)
+        param_operation = param_dict.pop("operation", None)
+        param_explicit_operation = param_dict.pop("explicit_operation", None)
+        param_task = param_dict.pop("task_description", None)
 
-        # 2. Resolve domain, operation, and task description overrides
-        resolved_domain = (
-            domain
-            or combined_params.pop("explicit_domain", None)
-            or combined_params.pop("domain", None)
-        )
-        resolved_operation = (
-            operation
-            or combined_params.pop("explicit_operation", None)
-            or combined_params.pop("operation", None)
-        )
-        resolved_task = (
-            task_description
-            or combined_params.pop("task_description", None)
-            or ""
-        )
+        kw: Dict[str, Any] = dict(kwargs)
+        kw_domain = kw.pop("domain", None)
+        kw_explicit_domain = kw.pop("explicit_domain", None)
+        kw_operation = kw.pop("operation", None)
+        kw_explicit_operation = kw.pop("explicit_operation", None)
+        kw_task = kw.pop("task_description", None)
 
-        # 3. Execute via ACI Orchestrator
+        # 2. Resolve overrides with strict precedence:
+        #    Top-level domain/operation > explicit_domain/explicit_operation > parameters dict domain/operation
+        top_domain = domain or kw_domain
+        resolved_domain = top_domain or kw_explicit_domain or param_explicit_domain or param_domain
+
+        top_operation = operation or kw_operation
+        resolved_operation = top_operation or kw_explicit_operation or param_explicit_operation or param_operation
+
+        resolved_task = task_description or kw_task or param_task or ""
+
+        # 3. Merge remaining computation parameters (direct kwargs take deterministic precedence)
+        combined_params: Dict[str, Any] = dict(param_dict)
+        combined_params.update(kw)
+
+        # 4. Strict guarantee: routing keys never leak into engine computation parameters
+        for routing_key in ("domain", "explicit_domain", "operation", "explicit_operation", "task_description"):
+            combined_params.pop(routing_key, None)
+
+        # 5. Execute via ACI Orchestrator
         res = aci_orchestrator.execute(
             task_description=resolved_task,
             explicit_domain=resolved_domain,
