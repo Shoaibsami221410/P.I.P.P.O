@@ -767,3 +767,51 @@ def test_execution_manager_self_referential_numpy_array():
 
 
 
+
+
+def test_execution_manager_repeated_shutdown_with_blocked_computation():
+    import threading
+    from app.computation.execution_manager import ExecutionManager
+    em = ExecutionManager(max_workers=2)
+
+    computation_gate = threading.Event()
+    task_started = threading.Event()
+
+    def blocked_task():
+        task_started.set()
+        computation_gate.wait(timeout=10.0)
+        return "unblocked"
+
+    # 1. Start a computation that blocks on a threading.Event
+    comp_thread = threading.Thread(
+        target=lambda: em.run_computation("test:block", blocked_task, timeout_sec=10.0)
+    )
+    comp_thread.start()
+    assert task_started.wait(timeout=5.0) is True
+
+    # 2. Call shutdown(wait=False)
+    em.shutdown(wait=False)
+
+    # 3. Start a separate thread that calls shutdown(wait=True)
+    shutdown_result = []
+    shutdown_thread = threading.Thread(
+        target=lambda: shutdown_result.append(em.shutdown(wait=True, timeout=5.0))
+    )
+    shutdown_thread.start()
+
+    # 4. Verify that the second shutdown call has not completed while computation is still blocked
+    shutdown_thread.join(timeout=0.1)
+    assert shutdown_thread.is_alive() is True
+    assert comp_thread.is_alive() is True
+
+    # 5. Release the computation
+    computation_gate.set()
+
+    # 6. Verify that the second shutdown call completes and the worker has terminated
+    shutdown_thread.join(timeout=5.0)
+    comp_thread.join(timeout=5.0)
+
+    assert not shutdown_thread.is_alive()
+    assert not comp_thread.is_alive()
+    assert len(shutdown_result) == 1 and shutdown_result[0] is True
+    assert not em._dispatcher_thread.is_alive()
