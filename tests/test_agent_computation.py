@@ -186,3 +186,53 @@ def test_nova_agent_tool_registration_and_execution():
         # Verify other tools remain registered
         for tool_name in ["get_weather", "play_youtube_video", "calculate_math", "search_web"]:
             assert tool_name in agent.tool_funcs
+
+
+def test_agent_computation_uncertainty_and_assumptions_preserved():
+    # Hypothesis test produces confidence intervals and degrees of freedom
+    raw_res = execute_computation(
+        task_description="run hypothesis test",
+        domain="probability",
+        operation="hypothesis_test",
+        sample_data=[10.0, 11.0, 12.0, 10.5],
+        hypothesized_mean=10.0
+    )
+    payload = json.loads(raw_res)
+
+    assert payload["success"] is True
+    assert "confidence_interval_95" in payload["results"]
+    assert payload["results"]["sample_size"] == 4
+    assert payload["results"]["t_statistic"] is not None
+
+
+def test_agent_computation_never_converts_failure_to_success():
+    # Invalid domain and operation combination
+    raw_res = execute_computation(
+        task_description="test",
+        domain="probability",
+        operation="projectile_motion"
+    )
+    payload = json.loads(raw_res)
+
+    assert payload["success"] is False
+    assert payload["validation_status"] == "failed"
+    assert "Invalid operation 'projectile_motion' for domain 'probability'" in payload["error_message"]
+    assert payload["results"] == {}
+
+
+def test_agent_computation_llm_provider_simulation_compatibility():
+    # Simulates the exact way OpenAIProvider / GeminiProvider invoke tools
+    # json.loads(tool_call.function.arguments) -> filtered_args -> target_fn(**filtered_args)
+    tool_args = {
+        "task_description": "calculate derivative of sin(x)",
+        "domain": "mathematics",
+        "operation": "differentiate"
+    }
+
+    raw_tool_result = execute_computation(**tool_args)
+    assert isinstance(raw_tool_result, str)
+
+    parsed = json.loads(raw_tool_result)
+    assert parsed["success"] is True
+    assert "cos(x)" in str(parsed["results"]["derivative"])
+
