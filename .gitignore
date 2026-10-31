@@ -94,3 +94,6 @@ Desktop.ini
 /test_resp.txt
 
 
+
+# Vosk speech recognition model
+/app/audio/vosk_model/
