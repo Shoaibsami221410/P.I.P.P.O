@@ -1,0 +1,96 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+.venv/
+env/
+.env
+
+# Environment Variables (CRITICAL: DO NOT COMMIT REAL .env)
+.env
+.env.*
+!.env.example
+
+# Database
+*.db
+*.sqlite3
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ML and Data (Prevent committing large datasets or models accidentally)
+ml/datasets/raw/*
+ml/datasets/processed/*
+ml/datasets/train/*
+ml/datasets/validation/*
+ml/datasets/test/*
+ml/models/*.h5
+ml/models/*.pt
+ml/models/*.pth
+ml/models/*.onnx
+ml/models/*.tflite
+data/*
+!data/.keep
+
+# Logs
+logs/
+*.log
+
+# Pytest
+.pytest_cache/
+htmlcov/
+.coverage
+
+# OS-generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary files
+*.tmp
+*.temp
+.ipynb_checkpoints/
+
+# Additional Python tooling
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+
+# Temporary root-level debugging and scratch files
+/debug_loader.py
+/get_yt.py
+/new_prayer.py
+/patch_agent.py
+/scratch_screenshot.py
+/test2.py
+/test_adhan.json
+/test_resp.txt
+
+

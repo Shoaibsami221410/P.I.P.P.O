@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en" class="bg-[#0b0d10] text-gray-200 h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pippo AI Pet</title>
+    <link rel="manifest" href="/static/manifest.json">
+    <meta name="theme-color" content="#eab308">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        
+        .panel {
+            background-color: #111418;
+            border: 1px solid #23272d;
+            border-radius: 12px;
+        }
+        
+        #pippo-canvas {
+            border-radius: 30px; /* TV like shape */
+            transition: all 0.5s ease;
+            box-shadow: 0 0 50px rgba(234, 179, 8, 0.2);
+            width: 100%;
+            height: 100%;
+            max-width: 400px;
+            max-height: 400px;
+            background-color: #050608;
+            object-fit: contain;
+        }
+
+        .pulse-red { animation: pulse 1.5s infinite; background-color: #ef4444 !important; color: white !important;}
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+    </style>
+</head>
+<body class="h-full w-full overflow-hidden flex flex-col p-2 lg:p-4 font-sans select-none text-sm lg:text-base">
+
+    <!-- Top Bar -->
+    <div class="flex justify-between items-center mb-4 px-2 flex-shrink-0">
+        <div class="flex items-center gap-2">
+            <div class="text-yellow-500 font-bold text-xl tracking-wider">😎 PIPPO AI</div>
+        </div>
+        <div class="flex gap-4 text-gray-500 hidden lg:flex">
+            <span class="hover:text-white cursor-pointer">⚙</span>
+            <span class="hover:text-white cursor-pointer">−</span>
+            <span class="hover:text-white cursor-pointer">□</span>
+            <span class="hover:text-white cursor-pointer">✕</span>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
+        
+        <!-- Left Sidebar -->
+        <div class="panel p-4 flex flex-col gap-6 lg:w-64 flex-shrink-0 overflow-y-auto hidden lg:flex">
+            <nav class="flex flex-col gap-2">
+                <div class="flex items-center gap-3 p-2 bg-yellow-500/10 text-yellow-500 rounded-lg cursor-pointer border border-yellow-500/20" onclick="handleTab('Face')">
+                    <span class="text-lg">😎</span> <span class="font-medium">Face</span>
+                </div>
+                <div class="flex items-center gap-3 p-2 text-cyan-400 hover:bg-cyan-500/10 rounded-lg cursor-pointer border border-cyan-500/20" onclick="handleTab('ACI')">
+                    <span class="text-lg">⚡</span> <span class="font-medium">ACI Brain</span>
+                </div>
+                <div class="flex items-center gap-3 p-2 text-gray-400 hover:bg-white/5 rounded-lg cursor-pointer" onclick="handleTab('Chat')">
+                    <span class="text-lg">💬</span> <span class="font-medium">Chat</span>
+                </div>
+                <div class="flex items-center gap-3 p-2 text-gray-400 hover:bg-white/5 rounded-lg cursor-pointer" onclick="handleTab('Status')">
+                    <span class="text-lg">📈</span> <span class="font-medium">Status</span>
+                </div>
+                <div class="flex items-center gap-3 p-2 text-gray-400 hover:bg-white/5 rounded-lg cursor-pointer" onclick="handleTab('Memory')">
+                    <span class="text-lg">🧠</span> <span class="font-medium">Memory</span>
+                </div>
+                <div class="flex items-center gap-3 p-2 text-gray-400 hover:bg-white/5 rounded-lg cursor-pointer" onclick="handleTab('Settings')">
+                    <span class="text-lg">⚙</span> <span class="font-medium">Settings</span>
+                </div>
+            </nav>
+
+            <div class="mt-auto flex flex-col gap-4">
+                <div class="text-yellow-500 text-xs font-bold tracking-widest uppercase">System Status</div>
+                <div>
+                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                        <span>CPU</span><span id="cpu-val">23%</span>
+                    </div>
+                    <div class="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
+                        <div id="cpu-bar" class="bg-yellow-500 h-full w-[23%] transition-all duration-500"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                        <span>RAM</span><span id="ram-val">45%</span>
+                    </div>
+                    <div class="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
+                        <div id="ram-bar" class="bg-yellow-500 h-full w-[45%] transition-all duration-500"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                        <span>Battery</span><span id="energy-val">100%</span>
+                    </div>
+                    <div class="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
+                        <div id="battery-bar" class="bg-yellow-500 h-full w-[100%] transition-all duration-500"></div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 text-xs text-gray-400 mt-2">
+                    <div id="status-dot" class="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
+                    <span id="status-val">Connecting...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Canvas & Chat -->
+        <div class="flex-1 flex flex-col gap-4 min-w-0">
+            <!-- Canvas Container -->
+            <div class="panel flex-1 flex flex-col items-center justify-center relative min-h-0 overflow-hidden p-4">
+                <div class="absolute top-4 left-4 text-yellow-500 text-xs font-bold tracking-widest uppercase flex items-center gap-2 z-10">
+                    <div class="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div> LIVE
+                </div>
+                <!-- Controls and Identity -->
+                <div class="absolute top-4 right-4 flex items-center gap-2 z-10">
+                    <button id="view-toggle-btn" class="bg-black/60 hover:bg-yellow-500 hover:text-black border border-yellow-500/30 px-3 py-1 rounded-full text-xs font-bold text-gray-300 flex items-center gap-1.5 transition backdrop-blur-sm cursor-pointer" onclick="toggleCameraView()">
+                        <span>📷 View Camera</span>
+                    </button>
+                    <div class="bg-black/50 border border-yellow-500/20 px-3 py-1 rounded-full text-xs font-bold text-gray-300 flex items-center gap-2 backdrop-blur-sm">
+                        <span id="identity-val">Searching Face...</span>
+                    </div>
+                </div>
+                <canvas id="pippo-canvas" width="600" height="450" class="rounded-xl"></canvas>
+                <img id="camera-feed-img" src="/video_feed" class="w-full h-full max-h-[450px] object-contain rounded-xl hidden" alt="Camera Feed" onerror="this.onerror=null; setTimeout(() => { this.src='/video_feed?t=' + Date.now(); }, 2000);">
+            </div>
+            
+            <!-- Chat Interface -->
+            <div class="panel flex flex-col h-48 lg:h-56 flex-shrink-0">
+                <div id="chat-messages" class="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+                    <div class="bg-[#1e2329] text-gray-300 self-start py-2 px-3 rounded-xl max-w-[80%] rounded-tl-none">
+                        হ্যালো! আমি পিপ্পো। আপনার জন্য কী করতে পারি?
+                    </div>
+                </div>
+                <div class="p-3 border-t border-[#23272d] flex gap-2 items-center bg-[#0d1014] rounded-b-12px shrink-0">
+                    <button id="mic-btn" class="w-10 h-10 rounded-full bg-[#1e2329] text-gray-400 hover:text-yellow-500 flex items-center justify-center transition-colors">🎤</button>
+                    <input type="text" id="chat-input" placeholder="Type a message..." class="flex-1 bg-[#1e2329] border-none text-white rounded-full px-4 py-2 outline-none focus:ring-1 focus:ring-yellow-500">
+                    <button id="send-btn" class="w-10 h-10 rounded-full bg-yellow-500 text-black flex items-center justify-center font-bold hover:bg-yellow-400">➤</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Sidebar -->
+        <div class="flex flex-col gap-4 lg:w-72 flex-shrink-0 hidden lg:flex">
+            <!-- Current State -->
+            <div class="panel p-5">
+                <div class="text-yellow-500 text-xs font-bold tracking-widest uppercase mb-4">Current State</div>
+                <div class="flex items-center gap-4">
+                    <div class="text-4xl text-yellow-500" id="emotion-display">😎</div>
+                    <div>
+                        <div class="text-2xl font-bold text-white" id="mood-val">Happy</div>
+                        <div class="text-gray-500 text-sm">Confidence: <span class="text-green-500">95%</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ACI FRIDAY Computational Terminal -->
+            <div class="panel p-4 flex flex-col gap-2.5 border-cyan-500/30 bg-[#0c1218]">
+                <div class="flex items-center justify-between">
+                    <div class="text-cyan-400 text-xs font-bold tracking-widest uppercase flex items-center gap-1.5">
+                        <span class="inline-block w-2 h-2 rounded-full bg-cyan-400" id="aci-dot"></span> ACI BRAIN
+                    </div>
+                    <span id="aci-badge" class="px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-800/50">IDLE</span>
+                </div>
+                <div class="bg-black/60 rounded p-2.5 border border-cyan-950 flex flex-col gap-1 text-xs font-mono">
+                    <div class="flex justify-between text-gray-400">
+                        <span>MODULE:</span>
+                        <span id="aci-module" class="text-cyan-300 truncate max-w-[130px]">STANDBY</span>
+                    </div>
+                    <div class="flex justify-between text-gray-400">
+                        <span>STATUS:</span>
+                        <span id="aci-status" class="text-yellow-400 truncate max-w-[130px]">READY</span>
+                    </div>
+                    <div class="flex justify-between text-gray-400">
+                        <span>TIME:</span>
+                        <span id="aci-time" class="text-gray-300">0.0ms</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Activity -->
+            <div class="panel p-5 flex-1">
+                <div class="text-yellow-500 text-xs font-bold tracking-widest uppercase mb-4">Activity</div>
+                <div class="flex flex-col gap-3 text-sm" id="activity-log">
+                    <div class="flex items-center gap-2 text-gray-400"><div class="w-1.5 h-1.5 rounded-full bg-gray-600"></div> Listening...</div>
+                    <div class="flex items-center gap-2 text-gray-400"><div class="w-1.5 h-1.5 rounded-full bg-gray-600"></div> Processing...</div>
+                    <div class="flex items-center gap-2 text-yellow-500"><div class="w-1.5 h-1.5 rounded-full bg-yellow-500"></div> Responding...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Expressions Panel -->
+    <div class="panel mt-4 p-4 hidden lg:flex flex-col gap-4 flex-shrink-0">
+        <div class="text-yellow-500 text-xs font-bold tracking-widest uppercase">Expressions</div>
+        <div class="flex justify-between items-center gap-4 overflow-x-auto pb-2 px-10">
+            <!-- Interactive visual representations -->
+            <div class="flex flex-col items-center gap-2 p-2 border border-yellow-500 rounded-xl bg-yellow-500/5 cursor-pointer hover:bg-yellow-500/20 transition" onclick="ws.send('happy')">
+                <div class="w-20 h-12 bg-black rounded-xl relative overflow-hidden flex items-center justify-center border border-gray-800">
+                    <div class="flex gap-4 mb-1">
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                    </div>
+                    <div class="absolute bottom-2 w-6 h-3 bg-yellow-500 rounded-full" style="border-radius: 0 0 20px 20px;"></div>
+                </div>
+                <span class="text-xs text-gray-300">Happy</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 p-2 opacity-50 cursor-pointer hover:opacity-100 transition" onclick="ws.send('sad')">
+                <div class="w-20 h-12 bg-black rounded-xl relative overflow-hidden flex items-center justify-center border border-gray-800">
+                    <div class="flex gap-4 mt-2">
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                    </div>
+                    <div class="absolute bottom-2 w-6 h-2 bg-yellow-500 rounded-full" style="border-radius: 20px 20px 0 0;"></div>
+                </div>
+                <span class="text-xs text-gray-300">Sad</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 p-2 opacity-50 cursor-pointer hover:opacity-100 transition" onclick="ws.send('angry')">
+                <div class="w-20 h-12 bg-black rounded-xl relative overflow-hidden flex items-center justify-center border border-gray-800">
+                    <div class="flex gap-4 mb-1">
+                        <div class="w-4 h-1.5 bg-yellow-500 rotate-12 mt-1"></div>
+                        <div class="w-4 h-1.5 bg-yellow-500 -rotate-12 mt-1"></div>
+                    </div>
+                    <div class="absolute bottom-2 w-6 h-1.5 bg-yellow-500 rounded-full"></div>
+                </div>
+                <span class="text-xs text-gray-300">Angry</span>
+            </div>
+             <div class="flex flex-col items-center gap-2 p-2 opacity-50 cursor-pointer hover:opacity-100 transition" onclick="ws.send('surprise')">
+                <div class="w-20 h-12 bg-black rounded-xl relative overflow-hidden flex items-center justify-center border border-gray-800">
+                    <div class="flex gap-4 mb-3">
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                    </div>
+                    <div class="absolute bottom-1 w-4 h-4 border-4 border-yellow-500 rounded-full"></div>
+                </div>
+                <span class="text-xs text-gray-300">Surprise</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        // Clear oversized/stale cookies that trigger 431 Request Header Fields Too Large errors
+        try {
+            document.cookie.split(";").forEach(c => {
+                const eqPos = c.indexOf("=");
+                const name = eqPos > -1 ? c.substr(0, eqPos).trim() : c.trim();
+                document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/';
+            });
+        } catch (e) {}
+
+        // --- SERVICE WORKER REGISTRATION ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js')
+                    .then(reg => console.log('Service Worker registered', reg))
+                    .catch(err => console.log('Service Worker registration failed', err));
+            });
+        }
+
+        // --- WEBSOCKET CONNECTION WITH AUTO-RECONNECT ---
+        let ws = null;
+        let reconnectTimer = null;
+        const chatMessages = document.getElementById('chat-messages');
+        const chatInput = document.getElementById('chat-input');
+        const sendBtn = document.getElementById('send-btn');
+        const emotionDisplay = document.getElementById('emotion-display');
+        const moodVal = document.getElementById('mood-val');
+        const activityLog = document.getElementById('activity-log');
+        const statusVal = document.getElementById('status-val');
+        const statusDot = document.getElementById('status-dot');
+
+        let isSpeaking = false;
+
+        function updateActivity(text, isActive) {
+            if(!activityLog) return;
+            const html = `
+                <div class="flex items-center gap-2 ${isActive ? 'text-yellow-500' : 'text-gray-400'}">
+                    <div class="w-1.5 h-1.5 rounded-full ${isActive ? 'bg-yellow-500 animate-pulse' : 'bg-gray-600'}"></div>
+                    ${text}
+                </div>
+            `;
+            activityLog.innerHTML = html;
+        }
+
+        function setConnectionStatus(connected, text) {
+            if (statusVal) statusVal.textContent = text;
+            if (statusDot) {
+                if (connected) {
+                    statusDot.className = "w-2 h-2 bg-green-500 rounded-full";
+                } else {
+                    statusDot.className = "w-2 h-2 bg-red-500 rounded-full animate-pulse";
+                }
+            }
+        }
+
+        function connectWebSocket() {
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+
+            setConnectionStatus(false, "Connecting...");
+            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${location.host}/ws/chat`;
+            
+            try {
+                ws = new WebSocket(wsUrl);
+            } catch (err) {
+                console.error("WebSocket init error:", err);
+                setConnectionStatus(false, "Connection Failed");
+                reconnectTimer = setTimeout(connectWebSocket, 3000);
+                return;
+            }
+
+            ws.onopen = function() {
+                console.log("WebSocket connected.");
+                setConnectionStatus(true, "Online");
+                updateActivity("Ready", false);
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    
+                    if (data.type === 'computation') {
+                        handleComputationTelemetry(data.event, data.details);
+                        return;
+                    }
+
+                    if (data.type === 'telemetry') {
+                        if (document.getElementById('cpu-val')) {
+                            document.getElementById('cpu-val').textContent = `${Math.round(data.cpu)}%`;
+                            document.getElementById('cpu-bar').style.width = `${data.cpu}%`;
+                        }
+                        if (document.getElementById('ram-val')) {
+                            document.getElementById('ram-val').textContent = `${Math.round(data.ram)}%`;
+                            document.getElementById('ram-bar').style.width = `${data.ram}%`;
+                        }
+                        if (document.getElementById('energy-val')) {
+                            document.getElementById('energy-val').textContent = `${Math.round(data.battery)}%`;
+                            document.getElementById('battery-bar').style.width = `${data.battery}%`;
+                        }
+                        const idVal = document.getElementById('identity-val');
+                        if (idVal && data.identity) {
+                            idVal.textContent = data.identity;
+                            if (data.identity.toLowerCase() === 'unknown person') {
+                                idVal.className = "text-red-500 font-bold";
+                            } else if (data.identity.toLowerCase().includes('search') || data.identity.toLowerCase() === 'none') {
+                                idVal.className = "text-yellow-500 font-semibold";
+                            } else {
+                                idVal.className = "text-green-400 font-bold";
+                            }
+                        }
+                        
+                        // Also update confidence dynamically if available
+                        const confSpan = document.querySelector('#mood-val + div span');
+                        if (confSpan && data.confidence !== undefined) {
+                            let confVal = Math.min(100, Math.max(0, data.confidence));
+                            confSpan.textContent = `${confVal}%`;
+                        }
+                        
+                        // Update live emotion in sidebar
+                        if (moodVal && data.live_emotion && data.live_emotion !== 'neutral') {
+                            moodVal.textContent = data.live_emotion.charAt(0).toUpperCase() + data.live_emotion.slice(1);
+                        }
+                        
+                        // If the bot isn't speaking, update face to match live telemetry emotion
+                        if (!isSpeaking && data.live_emotion && data.live_emotion !== 'neutral') {
+                             setEmotion(data.live_emotion);
+                        }
+                        
+                        return;
+                    }
+
+                    // Chat response
+                    let responseText = data.response;
+                    
+                    // Intercept YouTube commands
+                    const ytPlayMatch = responseText.match(/\[YOUTUBE_PLAY:([^\]]+)\]/i);
+                    const ytSearchMatch = responseText.match(/\[YOUTUBE_SEARCH:([^\]]+)\]/i);
+                    let activeVideoId = null;
+                    
+                    if (ytPlayMatch) {
+                        activeVideoId = ytPlayMatch[1];
+                        responseText = responseText.replace(ytPlayMatch[0], '').trim();
+                    } else if (ytSearchMatch) {
+                        const query = ytSearchMatch[1];
+                        responseText = responseText.replace(ytSearchMatch[0], '').trim();
+                        try { window.open(`https://www.youtube.com/results?search_query=${query}`, '_blank'); } catch(e){}
+                    }
+
+                    addMessage(responseText, 'pippo', activeVideoId);
+                    
+                    let mood = data.emotion || 'neutral';
+                    setEmotion(mood);
+                    if(moodVal) moodVal.textContent = mood.charAt(0).toUpperCase() + mood.slice(1);
+                    
+                    const emojiMap = {
+                        'happy': '😎', 'joy': '😊', 'sad': '😔', 'angry': '😠', 'curious': '🤔', 'neutral': '😐', 'surprise': '😲'
+                    };
+                    if(emotionDisplay) emotionDisplay.textContent = emojiMap[mood.toLowerCase()] || '😐';
+
+                    speakText(responseText);
+                    updateActivity('Responding...', true);
+                } catch (parseErr) {
+                    console.error("Error processing incoming message:", parseErr);
+                }
+            };
+
+            ws.onclose = function(e) {
+                console.warn("WebSocket closed. Attempting reconnect in 2s...", e);
+                setConnectionStatus(false, "Reconnecting...");
+                reconnectTimer = setTimeout(connectWebSocket, 2000);
+            };
+
+            ws.onerror = function(err) {
+                console.error("WebSocket error:", err);
+                setConnectionStatus(false, "Error");
+            };
+        }
+
+        connectWebSocket();
+
+        // --- ACI FRIDAY COMPUTATION TELEMETRY ---
+        function handleComputationTelemetry(event, details) {
+            const badge = document.getElementById('aci-badge');
+            const dot = document.getElementById('aci-dot');
+            const moduleEl = document.getElementById('aci-module');
+            const statusEl = document.getElementById('aci-status');
+            const timeEl = document.getElementById('aci-time');
+            if (!badge) return;
+
+            details = details || {};
+
+            if (event === 'COMPUTATION_INITIALIZED') {
+                badge.textContent = 'COMPUTING';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 animate-pulse';
+                if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-yellow-400 animate-ping';
+                if (statusEl) statusEl.textContent = 'INITIALIZED';
+                if (moduleEl) moduleEl.textContent = 'ANALYZING...';
+            } else if (event === 'SELECTING_MATHEMATICAL_MODEL') {
+                const dom = (details.domain || 'MATH').toUpperCase();
+                if (moduleEl) moduleEl.textContent = dom;
+                if (statusEl) statusEl.textContent = details.operation || 'PLANNING';
+            } else if (event === 'EXECUTING_COMPUTATION') {
+                if (statusEl) statusEl.textContent = 'EXECUTING...';
+            } else if (event === 'COMPUTATION_COMPLETED') {
+                badge.textContent = 'VERIFIED';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-green-500/20 text-green-400 border border-green-500/40';
+                if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-green-400';
+                if (statusEl) statusEl.textContent = 'COMPLETED';
+                if (details.duration_ms && timeEl) timeEl.textContent = details.duration_ms.toFixed(1) + 'ms';
+                setTimeout(() => {
+                    badge.textContent = 'IDLE';
+                    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-800/50';
+                    if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-cyan-400';
+                    if (statusEl) statusEl.textContent = 'READY';
+                }, 6000);
+            } else if (event === 'COMPUTATION_FAILED') {
+                badge.textContent = 'ERROR';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-red-500/20 text-red-400 border border-red-500/40';
+                if (statusEl) statusEl.textContent = 'FAILED';
+            }
+        }
+
+        function addMessage(text, sender, mediaVideoId = null) {
+            const msgDiv = document.createElement('div');
+            const isUser = sender === 'user';
+            
+            msgDiv.className = isUser 
+                ? 'bg-yellow-500 text-black self-end py-2 px-3 rounded-xl max-w-[80%] rounded-tr-none' 
+                : 'bg-[#1e2329] text-gray-300 self-start py-2.5 px-3.5 rounded-xl max-w-[90%] rounded-tl-none flex flex-col gap-2';
+            
+            const textEl = document.createElement('div');
+            textEl.textContent = text;
+            msgDiv.appendChild(textEl);
+
+            if (mediaVideoId) {
+                const playerCard = document.createElement('div');
+                playerCard.className = 'w-full rounded-xl overflow-hidden border border-yellow-500/40 bg-black mt-2 shadow-2xl';
+                playerCard.innerHTML = `
+                    <div class="flex items-center justify-between bg-[#12161c] px-3 py-2 border-b border-gray-800 text-xs">
+                        <span class="text-yellow-400 font-bold flex items-center gap-1.5">🎵 Media Player (Now Playing)</span>
+                        <a href="https://www.youtube.com/watch?v=${mediaVideoId}" target="_blank" class="text-gray-400 hover:text-white flex items-center gap-1 font-medium hover:underline">
+                            Open in YouTube ↗
+                        </a>
+                    </div>
+                    <div class="relative w-full pt-[56.25%]">
+                        <iframe class="absolute top-0 left-0 w-full h-full" 
+                                src="https://www.youtube-nocookie.com/embed/${mediaVideoId}?autoplay=1&enablejsapi=1" 
+                                title="YouTube Media Player" 
+                                frameborder="0" 
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                                allowfullscreen>
+                        </iframe>
+                    </div>
+                `;
+                msgDiv.appendChild(playerCard);
+            }
+            
+            chatMessages.appendChild(msgDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function sendMessage() {
+            const text = chatInput.value.trim();
+            if (!text) return;
+
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                addMessage("সংযোগ বিচ্ছিন্ন রয়েছে। পুনরায় সংযোগ হচ্ছে, কিছুক্ষণ পর চেষ্টা করুন...", "pippo");
+                connectWebSocket();
+
+        // --- ACI FRIDAY COMPUTATION TELEMETRY ---
+        function handleComputationTelemetry(event, details) {
+            const badge = document.getElementById('aci-badge');
+            const dot = document.getElementById('aci-dot');
+            const moduleEl = document.getElementById('aci-module');
+            const statusEl = document.getElementById('aci-status');
+            const timeEl = document.getElementById('aci-time');
+            if (!badge) return;
+
+            details = details || {};
+
+            if (event === 'COMPUTATION_INITIALIZED') {
+                badge.textContent = 'COMPUTING';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 animate-pulse';
+                if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-yellow-400 animate-ping';
+                if (statusEl) statusEl.textContent = 'INITIALIZED';
+                if (moduleEl) moduleEl.textContent = 'ANALYZING...';
+            } else if (event === 'SELECTING_MATHEMATICAL_MODEL') {
+                const dom = (details.domain || 'MATH').toUpperCase();
+                if (moduleEl) moduleEl.textContent = dom;
+                if (statusEl) statusEl.textContent = details.operation || 'PLANNING';
+            } else if (event === 'EXECUTING_COMPUTATION') {
+                if (statusEl) statusEl.textContent = 'EXECUTING...';
+            } else if (event === 'COMPUTATION_COMPLETED') {
+                badge.textContent = 'VERIFIED';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-green-500/20 text-green-400 border border-green-500/40';
+                if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-green-400';
+                if (statusEl) statusEl.textContent = 'COMPLETED';
+                if (details.duration_ms && timeEl) timeEl.textContent = details.duration_ms.toFixed(1) + 'ms';
+                setTimeout(() => {
+                    badge.textContent = 'IDLE';
+                    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-800/50';
+                    if (dot) dot.className = 'inline-block w-2 h-2 rounded-full bg-cyan-400';
+                    if (statusEl) statusEl.textContent = 'READY';
+                }, 6000);
+            } else if (event === 'COMPUTATION_FAILED') {
+                badge.textContent = 'ERROR';
+                badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-red-500/20 text-red-400 border border-red-500/40';
+                if (statusEl) statusEl.textContent = 'FAILED';
+            }
+        }
+                return;
+            }
+
+            try {
+                if (typeof extendConversationMode === 'function') extendConversationMode();
+                addMessage(text, 'user');
+                ws.send(text);
+                chatInput.value = '';
+                updateActivity('Processing...', true);
+            } catch (err) {
+                console.error("Failed to send message:", err);
+                addMessage("বার্তা পাঠাতে ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।", "pippo");
+            }
+        }
+
+        sendBtn.onclick = sendMessage;
+        chatInput.onkeypress = (e) => { if (e.key === 'Enter') sendMessage(); };
+
+        // --- AUDIO UNLOCK & WAKE CHIME ---
+        let audioUnlocked = false;
+        function unlockAudio() {
+            if (audioUnlocked) return;
+            try {
+                const dummy = new Audio();
+                dummy.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+                dummy.play().catch(()=>{});
+                audioUnlocked = true;
+            } catch(e){}
+        }
+        document.addEventListener('click', unlockAudio, { once: true });
+        document.addEventListener('touchstart', unlockAudio, { once: true });
+
+        function playWakeChime() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                if (ctx.state === 'suspended') ctx.resume();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                
+                const now = ctx.currentTime;
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(587.33, now); // D5
+                osc.frequency.setValueAtTime(880, now + 0.08); // A5
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                
+                osc.start(now);
+                osc.stop(now + 0.35);
+            } catch(e) {}
+        }
+
+        // --- DIRECT SPEECH RECOGNITION (STT) ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const micBtn = document.getElementById('mic-btn');
+        let micEnabled = true;
+        let recognitionActive = false;
+        let recognition = null;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'bn-BD'; 
+            recognition.interimResults = false;
+            recognition.continuous = false;
+            
+            recognition.onstart = function() {
+                recognitionActive = true;
+                if (micBtn) {
+                    micBtn.classList.add('pulse-red');
+                    micBtn.style.color = '#eab308';
+                }
+                updateActivity('Listening to you...', true);
+            };
+            
+            recognition.onresult = function(event) {
+                if (!event.results || !event.results[0] || !event.results[0][0]) return;
+                const transcript = event.results[0][0].transcript.trim();
+                if (!transcript) return;
+                
+                const lower = transcript.toLowerCase();
+                if (lower.includes('pippo') || lower.includes('pipo') || transcript.includes('পিপ্পো') || transcript.includes('পিপো') || transcript.includes('পিপু')) {
+                    playWakeChime();
+                }
+                
+                // Immediately send speech to chat!
+                chatInput.value = transcript;
+                sendMessage();
+            };
+            
+            recognition.onerror = function(event) {
+                if (micBtn) micBtn.classList.remove('pulse-red');
+                recognitionActive = false;
+                if (event.error !== 'no-speech' && event.error !== 'not-allowed') {
+                    updateActivity('Mic Error: ' + event.error, false);
+                } else if (event.error === 'not-allowed') {
+                    updateActivity('Click Mic to Allow', false);
+                }
+            };
+            
+            recognition.onend = function() {
+                if (micBtn && (!micEnabled || isSpeaking)) micBtn.classList.remove('pulse-red');
+                recognitionActive = false;
+                // Automatically restart if mic is enabled and bot is not speaking
+                if (micEnabled && !isSpeaking) {
+                    setTimeout(() => {
+                        try { 
+                            if (!recognitionActive && !isSpeaking && micEnabled) recognition.start(); 
+                        } catch(e){}
+                    }, 300);
+                }
+            };
+            
+            micBtn.onclick = () => {
+                micEnabled = !micEnabled;
+                if (micEnabled) {
+                    micBtn.classList.add('pulse-red');
+                    micBtn.style.color = '#eab308';
+                    updateActivity('Listening to you...', true);
+                    try { if (!recognitionActive && !isSpeaking) recognition.start(); } catch(e){}
+                } else {
+                    micBtn.classList.remove('pulse-red');
+                    micBtn.style.color = '#9ca3af';
+                    updateActivity('Mic Muted (Click to talk)', false);
+                    try { recognition.abort(); } catch(e){}
+                }
+            };
+
+            // Start automatically on page load
+            setTimeout(() => {
+                try { 
+                    if (!recognitionActive && !isSpeaking && micEnabled) recognition.start(); 
+                } catch(e){}
+            }, 1000);
+
+        } else {
+            micBtn.style.display = 'none';
+        }
+
+        // --- CAMERA VIEW TOGGLE ---
+        let isCameraFeedActive = false;
+        function toggleCameraView() {
+            const canvas = document.getElementById('pippo-canvas');
+            const camImg = document.getElementById('camera-feed-img');
+            const btn = document.getElementById('view-toggle-btn');
+            
+            isCameraFeedActive = !isCameraFeedActive;
+            if (isCameraFeedActive) {
+                canvas.classList.add('hidden');
+                camImg.classList.remove('hidden');
+                camImg.src = '/video_feed?t=' + Date.now();
+                btn.innerHTML = '<span>🤖 View Avatar</span>';
+            } else {
+                canvas.classList.remove('hidden');
+                camImg.classList.add('hidden');
+                btn.innerHTML = '<span>📷 View Camera</span>';
+            }
+        }
+
+        // --- SIDEBAR DYNAMICS ---
+        function handleTab(tabName) {
+            if(tabName === 'Face') {
+                if (isCameraFeedActive) toggleCameraView();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            else if (tabName === 'Chat') document.getElementById('chat-input').focus();
+            else if (tabName === 'ACI') {
+                const input = document.getElementById('chat-input');
+                if (input) {
+                    input.value = 'Pippo, simulate 20,000 Monte Carlo scenarios for an investment of 50000 at 12% return and 15% volatility.';
+                    input.focus();
+                }
+            }
+            else alert(tabName + " Module is being synced with NOVA Backend. Coming soon!");
+        }
+
+        // --- TEXT TO SPEECH (TTS) ---
+        let currentAudio = null;
+
+        function speakText(text) {
+            if (!text || !text.trim()) return;
+            if (currentAudio) {
+                try { currentAudio.pause(); } catch(e){}
+            }
+            
+            // Clean markdown, tags, and special symbols before requesting TTS
+            const clean = text.replace(/\[.*?\]/g, '').replace(/[\*_#`]/g, '').trim();
+            if (!clean) return;
+
+            const url = `/tts?text=${encodeURIComponent(clean)}`;
+            currentAudio = new Audio(url);
+            
+            currentAudio.onplay = () => { 
+                isSpeaking = true; 
+                updateActivity('Speaking...', true); 
+                // Stop mic while speaking so it doesn't hear itself through speakers
+                if (recognition && recognitionActive) {
+                    try { recognition.abort(); } catch(e){}
+                }
+            };
+            
+            currentAudio.onended = () => { 
+                isSpeaking = false; 
+                updateActivity('Listening to you...', true); 
+                // Restart mic immediately for user reply
+                setTimeout(() => {
+                    if (recognition && !recognitionActive && micEnabled) {
+                        try { recognition.start(); } catch(e){}
+                    }
+                }, 300);
+            };
+            
+            currentAudio.onerror = (err) => { 
+                console.warn("TTS playback error:", err);
+                isSpeaking = false; 
+                updateActivity('Listening to you...', true); 
+                setTimeout(() => {
+                    if (recognition && !recognitionActive && micEnabled) {
+                        try { recognition.start(); } catch(e){}
+                    }
+                }, 300);
+            };
+            currentAudio.play().catch(e => { 
+                console.warn("Autoplay notice:", e);
+                isSpeaking = false; 
+                updateActivity('Tap screen once to enable voice', false); 
+                setTimeout(() => {
+                    if (recognition && !recognitionActive && micEnabled) {
+                        try { recognition.start(); } catch(e){}
+                    }
+                }, 300);
+            });
+        }
+
+        // --- AVATAR ANIMATION (CANVAS) ---
+        const canvas = document.getElementById('pippo-canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let currentEmotion = 'neutral';
+        let mouthShakePhase = 0;
+        let blinkPhase = 0;
+        
+        function setEmotion(emotion) {
+            currentEmotion = emotion.toLowerCase();
+            if (currentEmotion.includes('angry')) {
+                canvas.style.boxShadow = '0 0 60px rgba(239, 68, 68, 0.4)'; // Red glow
+            } else if (currentEmotion.includes('sad')) {
+                canvas.style.boxShadow = '0 0 20px rgba(234, 179, 8, 0.1)'; // Dim yellow
+            } else {
+                canvas.style.boxShadow = '0 0 40px rgba(234, 179, 8, 0.3)'; // Standard yellow
+            }
+        }
+
+        function drawAvatar() {
+            // Draw pure dark background (no green image)
+            ctx.fillStyle = '#050608'; // Matches CSS background-color of canvas
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            // Blinking
+            if (Math.random() < 0.01 && blinkPhase === 0) blinkPhase = 1;
+            if (blinkPhase > 0) blinkPhase += 0.2;
+            if (blinkPhase > Math.PI) blinkPhase = 0;
+            const eyeScaleY = 1 - Math.sin(blinkPhase);
+
+            // Base Eye Properties
+            let eyeColor = currentEmotion.includes('angry') ? '#ef4444' : '#eab308'; 
+            let eyeWidth = 50;
+            let eyeHeight = 60;
+            let eyeYOffset = -40; 
+            let eyeSpacing = 70;
+            
+            if (currentEmotion.includes('sad')) {
+                eyeHeight = 25; 
+                eyeYOffset = -30;
+            } else if (currentEmotion.includes('happy') || currentEmotion.includes('joy')) {
+                eyeHeight = 70; 
+            } else if (currentEmotion.includes('surprise')) {
+                eyeHeight = 70;
+                eyeWidth = 60;
+            }
+            
+            let lxOffset = 0, rxOffset = 0;
+            if (isSpeaking || currentEmotion.includes('angry')) {
+                if (Math.random() > 0.8) {
+                    lxOffset = (Math.random() - 0.5) * 4;
+                    rxOffset = (Math.random() - 0.5) * 4;
+                }
+            }
+
+            // Draw Left Eye
+            ctx.fillStyle = eyeColor;
+            ctx.shadowColor = eyeColor;
+            ctx.shadowBlur = 30;
+            const leftEyeX = cx - eyeSpacing + lxOffset;
+            const leftEyeY = cy + eyeYOffset;
+            
+            ctx.save();
+            ctx.translate(leftEyeX, leftEyeY);
+            if (currentEmotion.includes('angry')) ctx.rotate(15 * Math.PI / 180);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, eyeWidth/2, (eyeHeight/2) * eyeScaleY, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.restore();
+
+            // Draw Right Eye
+            const rightEyeX = cx + eyeSpacing + rxOffset; 
+            const rightEyeY = cy + eyeYOffset;
+            
+            ctx.save();
+            ctx.translate(rightEyeX, rightEyeY);
+            if (currentEmotion.includes('angry')) ctx.rotate(-15 * Math.PI / 180);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, eyeWidth/2, (eyeHeight/2) * eyeScaleY, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.restore();
+
+            // Draw Mouth
+            let mouthY = cy + 50;
+            ctx.fillStyle = eyeColor;
+            ctx.shadowColor = eyeColor;
+            ctx.shadowBlur = 20;
+            
+            ctx.beginPath();
+            if (isSpeaking) {
+                // Speaking: O shape
+                let openPhase = (Math.sin(Date.now() / 50) + 1) / 2; // 0 to 1
+                let mouthH = 15 + (openPhase * 30);
+                ctx.ellipse(cx, mouthY, 25, mouthH/2, 0, 0, Math.PI*2);
+            } else {
+                if (currentEmotion.includes('sad')) {
+                    // Sad arc
+                    ctx.arc(cx, mouthY+20, 30, Math.PI, 0);
+                    ctx.quadraticCurveTo(cx, mouthY-10, cx-30, mouthY+20);
+                } else if (currentEmotion.includes('angry')) {
+                    // Angry flat line
+                    ctx.rect(cx-25, mouthY-5, 50, 10);
+                } else if (currentEmotion.includes('surprise')) {
+                    // Small O
+                    ctx.ellipse(cx, mouthY+10, 15, 20, 0, 0, Math.PI*2);
+                } else {
+                    // Happy Smile arc (Reference image)
+                    ctx.arc(cx, mouthY, 35, 0, Math.PI);
+                    ctx.quadraticCurveTo(cx, mouthY+15, cx+35, mouthY);
+                }
+            }
+            ctx.fill();
+
+            requestAnimationFrame(drawAvatar);
+        }
+
+        drawAvatar();
+    </script>
+</body>
+</html>
